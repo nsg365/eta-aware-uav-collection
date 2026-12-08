@@ -39,54 +39,62 @@ Realistic target: **IEEE WF-IoT 2027, deadline 1 March 2027** (has a UAV / advan
 track). Confirm the date on the official site. ICUAS '27 (5 Feb 2027) is possible but less on
 topic.
 
-## 3. Sir's suggestion: change the reward
+## 3. Overloaded scenario: where PPO should beat the tour (decided 8 Dec 2026)
 
-After the demo, sir suggested that RL does not beat the tour because the reward only counts data
-delivered. His idea:
+### What sir asked for
 
-- count PDR only over the readings that should have reached the UAV but did not (leave out the
-  readings lost to buffer overflow), and
-- add a term that penalises overflow and pushes the UAV to change its path towards a CH that is
-  close to overflowing, which the tour (a fixed path) never does.
+In a meeting about why RL does not beat the tour, sir made three points:
 
-### What we already know
+1. **Split the metric.** Packet delivery means readings sent from the CH to the UAV. A reading lost
+   because a CH buffer was full is not a delivery loss; it is a separate metric, the overflow
+   loss. Report both.
+2. **Penalise overflow in the reward**, so the UAV learns to go to a CH that is about to overflow,
+   even if that costs more flight energy. That is acceptable.
+3. **Give clusters different generation rates.** With equal rates the shortest tour is close to
+   optimal (our results so far). If a far cluster generates much faster than the others, the tour
+   still visits it once per lap and it overflows every lap; a learned policy can visit it more
+   often.
 
-1. **Overflow is already in the reward.** `R_D` counts readings delivered, so a reading lost to
-   overflow is already a reading not collected. A separate overflow penalty mostly counts the same
-   loss twice. Its possible benefit is faster credit assignment: the penalty arrives when the
-   overflow happens, not at the next visit.
-2. **"Go to the CH close to overflow" has been tested as a rule.** In the small-buffer test
-   (handoff §6) the rule "detour to any cluster at least 70 % full" dropped to PDR 0.716 and 53 %
-   on time, against the tour's 0.896 and 95 %. Data greedy is the same idea and loses everywhere.
-   Each detour breaks promises made to other clusters. A reward that simply pays for visiting
-   near-full CHs would teach PPO that losing behaviour.
-3. **Most overflow cannot be fixed by any route.** In the 1000/2000-sensor Gaussian networks each
-   CH serves 170–290 sensors and fills before any UAV can return (capacity, not routing). Under
-   bursts the UAV only learns of a burst at its next visit to that cluster, and promises stop it
-   going back early. An ideal "visit busy clusters twice per lap" schedule beats the tour by at
-   most about 4 PDR points, and only when buffers are right at the edge.
-4. **Removing overflow from PDR does not change who wins.** Tour and PPO would both be near 100 %
-   and still tie; it changes the metric, not the result.
+The claim to test: *in normal conditions PPO matches the tour, which is near-optimal; in
+overloaded conditions PPO beats it, at the cost of more UAV energy.*
 
-So the bottleneck is the information the UAV has and the promise constraint, not only the
-reward. Sir's reward change should be tested together with one change that gives the UAV room to
-react.
+### Why this can work where the earlier tests did not
 
-### Planned experiment
+- With fixed (not bursty) rates, the UAV learns each cluster's rate within the first lap; the
+  estimated rate and buffer are already in its observation. The information problem that stopped
+  PPO under bursts goes away.
+- A CH sleeps until its promised time, so the UAV cannot just arrive early. To visit a fast cluster
+  twice per lap it must promise it a shorter return at each visit. The agent therefore needs both
+  the overflow penalty and a choice of promise length (0.5–1.5 × P). Simply detouring to full CHs,
+  without shorter promises, lost badly in the small-buffer test (PDR 0.716 against 0.896).
 
-| Step | What | Why |
-|---|---|---|
-| 1 | Add an overflow penalty from the true overflow count (needs ns-3 to report overflow in the bridge totals, `ExternalPolicy::WriteTotals` in `routing-policy.h`, and `TOTALS` in `routing/env.py`). Add a "near overflow" signal as **potential-based** shaping on the estimated fill level, so it can guide learning without changing which policy is best. | Sir's idea, implemented so the agent cannot learn to chase buffers blindly |
-| 2 | Train and evaluate on the two cases where a gain is possible: event bursts (`configs/phase3_ppo_bursts.toml`, `configs/phase3_bursts_eval.toml`) and small buffers (`configs/phase3_hotspot.toml`). | Where reacting can pay at all |
-| 3 | Add one enabler: (a) CHs send a short "filling fast" beacon the UAV can hear from further away, or (b) let the agent choose shorter promises (A4P already has 0.5–1.5 × P on bursts). | Early news of a burst, or the freedom to act on it |
-| 4 | Compare reward only, enabler only, and both, against the tour on 10 held-out networks with paired CIs. | Shows which part matters |
+### Tasks
 
-Possible outcomes: reward alone gives nothing (confirms the paper's claim, now with sir's
-suggestion tested), or reward plus early news beats the tour (the result that makes the paper
-publishable). Step 3(a) changes the simulator, so tell Prakruthi and Shreya before starting.
+RL work is done by Nihar. Classical algorithms and simulator work: Prakruthi first, Shreya second.
 
-Cost: about half a day to implement steps 1 and 3; each training run is about 40 min on
-100-sensor networks (`--warm-start --arch scoring`, 300k decisions).
+| # | Owner | Task | Needs |
+|---|---|---|---|
+| R1 | Nihar | **Done (8 Dec).** ns-3 reports overflow as the 8th bridge total; new reward weight `beta_o` (overflow penalty) and `fill_shaping` (potential-based shaping on estimated buffer fill) in `routing/env.py`; test `test_overflow_is_reported_and_penalised`; `docs/MDP.md` §4; training config `configs/phase3_ppo_overload.toml` (variants `A4P_ovf` and `A4P_ref`). Old models give the same results as before. | – |
+| P1 | Prakruthi | **Different generation rates per cluster** in the simulator. New `[simulation]` settings for the share of fast clusters and their rate factor (fixed for the whole mission, drawn from their own random stream so every policy with the same seed gets the same fast clusters). Reuse `World::TrafficMultiplier` from the event bursts. Write each cluster's factor into `per_cluster.csv`. Off by default, with results unchanged when off (add a test like the burst one). | – |
+| P2 | Prakruthi | **Rate-aware tour** (new classical baseline, `--routing=rate-aware-tour`). Follow the tour, but at a visit to a cluster whose estimated time to overflow, (B_max − estimated buffer) / estimated rate, is shorter than one lap, promise it a shorter return (for example 0.5 × P) and insert the extra visit when that promise is due. `RoutingPolicy::PromiseFactor()` already lets a policy choose the promise length. Reviewers will ask for this baseline. | P1 |
+| P3 | Prakruthi | **Calibrate the scenario and check there is room to win.** Pick the share of fast clusters, their rate factor and the buffer size so that the tour loses at least about 10 % of the data to overflow while the total load is still within what the UAV can collect. Run tour, rate-aware tour, nearest feasible, data greedy and energy–data score on 10 networks (seeds 1–10, reduced noise). **If the rate-aware tour does not beat the tour, stop and rethink before any RL training.** | P1, P2 |
+| S1 | Shreya | **Split the metric.** In `metrics.json` keep `data.pdr` (old definition, for comparison) and add `data.pdr_delivery` = delivered / (generated − overflow); keep `overflow` and `overflow_ratio`. Readings lost on the sensor–CH hop, at a dead CH or still buffered at the end stay in the denominator (they are delivery losses). Carry the new field through `analysis/aggregate.py` and `scripts/export_phase3_results.py`. | – |
+| S2 | Shreya | **Wake-rule comparison**: always-on and duty-cycled CHs against the scheduled wake rule, with the reduced noise, in the normal and the overloaded scenario. | P1 for the overloaded part |
+| S3 | Shreya | **Clean-up**: set the `uav_range_m` default in `configs/gaussian_hotspot.toml` and `clustering/topology.py` to 30 m (all our runs already use 30 m). | – |
+| R2 | Nihar | Add P3's rate settings to `configs/phase3_ppo_overload.toml`; train `A4P_ovf` and `A4P_ref` (about 40 min each); tune `beta_o` and `fill_shaping`. | P1, P3 |
+| R3 | Nihar | Evaluation config: normal and overloaded scenario, 10 held-out networks, PPO against tour, rate-aware tour, heuristics and Q-learning, paired CIs; report PDR (delivery), overflow loss and UAV energy. | R2, P2, S1 |
+| R4 | Nihar | Update the paper, demo page and `results_phase3_ppo/`. | R3 |
+
+Order: P1 first (everything depends on it); S1 and S3 in parallel at any time; then P2 and P3; then
+R2 to R4. P1 and P2 change the simulator, so open one pull request per task and run
+`python3 -m pytest -q` before asking for a merge.
+
+### Risks
+
+- The rate-aware tour may be about as good as PPO. PPO's value would then be that it learns this
+  behaviour without it being designed by hand: still a valid claim, but a weaker one.
+- "PPO beats the tour in overloaded cases" must be shown, not assumed; P3 tells us early whether
+  the gain exists.
 
 ## 4. Other open items
 
@@ -95,13 +103,10 @@ Cost: about half a day to implement steps 1 and 3; each training run is about 40
    Gaussian, CH-sweep and burst evaluations with the new models.
 2. **A stronger learning baseline**: retrain Q-learning for its full schedule, and add one deep-RL
    method from a published UAV data-collection paper.
-3. **Wake-rule comparison** with always-on and duty-cycled CHs in the reduced-noise setting.
-4. **Ablations A7–A9** (no backup CH, takeover on a missed meeting, no survey lap): switches exist
+3. **Ablations A7–A9** (no backup CH, takeover on a missed meeting, no survey lap): switches exist
    (Thiaana, Phase 4); full runs still to do.
-5. **Q-learning in `results_phase3_ppo/`**: its runs are in `results/qlearning_*` and on the demo
+4. **Q-learning in `results_phase3_ppo/`**: its runs are in `results/qlearning_*` and on the demo
    page, but not yet in the exported tables and plots (`scripts/export_phase3_results.py`).
-6. **Clean-up**: the `uav_range_m` default in `configs/gaussian_hotspot.toml` and
-   `clustering/topology.py` is still 80 m; all our runs use 30 m.
 
 ## 5. How to resume
 
@@ -109,7 +114,7 @@ Cost: about half a day to implement steps 1 and 3; each training run is about 40
 cd wsn-uav && git pull
 export PATH=/Library/Frameworks/Python.framework/Versions/3.14/bin:/opt/homebrew/bin:$PATH   # this Mac
 (cd ../ns3-workspace/ns-3.47 && ./ns3 build wsn-uav)
-python3 -m pytest -q                      # 49 tests
+python3 -m pytest -q                      # 50 tests
 
 # regenerate the results the demo page and paper read (git-ignored), about 1 h in total
 python3 -m experiments.run_experiment configs/phase3_eval.toml -j 8

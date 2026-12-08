@@ -1,0 +1,86 @@
+# Overloaded scenario (docs/NEXT_STEPS.md §3): PPO with an overflow penalty in the reward.
+# Some clusters generate data faster than others, so a fixed tour lets the fast ones overflow;
+# the agent can promise them a quicker return (promise lengths 0.5-1.5 x P) and is charged for
+# every reading lost to a full buffer (beta_o) on top of the usual reward.
+#
+#   python3 -m routing.train configs/phase3_ppo_overload.toml --arch scoring --warm-start --variant A4P_ovf
+#
+# The different per-cluster rates come from the simulator (task P1 in docs/NEXT_STEPS.md). Until
+# that is merged this config trains with even rates, which is the "normal" case (the agent should
+# match the tour). beta_o and fill_shaping are starting values, to be tuned.
+
+[train]
+name = "phase3_ppo_overload"
+num_sensors = 100
+train_seeds = [101, 300]      # inclusive range of network seeds; disjoint from evaluation seeds
+eval_seeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+timesteps = 300_000
+n_envs = 8
+
+[ppo]
+learning_rate = 3e-4
+n_steps = 512                 # per env, so 4096 decisions per update with 8 envs
+batch_size = 256
+n_epochs = 10
+gamma = 0.99                  # per decision; one decision is about 14 s of mission time
+gae_lambda = 0.95
+ent_coef = 0.01
+net_arch = [256, 256]
+
+[dqn]                         # routing/dqn.py (--algo dqn)
+lr = 1e-4
+gamma = 0.99
+n_step = 3
+buffer_size = 200_000
+batch_size = 256
+learning_starts = 5_000
+updates_per_step = 1          # gradient steps per vector step (n_envs decisions)
+tau = 0.005
+eps_start = 1.0
+eps_end = 0.05
+eps_fraction = 0.3
+
+[warm_start]                  # --warm-start
+demo_steps = 50_000           # tour decisions recorded before training
+epochs = 10                   # PPO: behaviour-cloning passes over them
+lr = 1e-3
+batch_size = 256
+
+[reward]                      # R = beta_d*R_D - beta_e*R_UAV - beta_m*R_miss - beta_c*R_CH - beta_r*R_risk
+beta_d = 1.0
+beta_e = 0.2
+beta_m = 1.0
+beta_c = 0.25                 # R_CH in units of one CH listening through one fixed window
+
+# Reduced noise (UAV speed uniform 9-11 m/s, no extra delays) and CH failures, as in
+# configs/phase3_gaussian_scaling.toml.
+[simulation]
+simTime = 7200.0
+wakeMode = "scheduled"
+uavSpeedJitter = 0.1
+uavDelayProb = 0.0
+chFailureRate = 2.78e-5
+# Different rates per cluster (task P1): add the simulator's settings for them here, e.g. the
+# share of fast clusters and their rate factor, once they exist.
+
+[[variant]]
+name = "A4P_ovf"              # A4P + overflow penalty + fill shaping, promise 0.5-1.5 x P
+adaptiveWindow = true
+risk_in_obs = true
+beta_r = 0.5
+beta_o = 1.0
+fill_shaping = 0.5
+promise_factors = [0.5, 0.75, 1.0, 1.5]
+t0 = 15.0
+bc_weight = 1.0
+shaping = true
+
+[[variant]]
+name = "A4P_ref"              # same without the overflow terms, to measure what they add
+adaptiveWindow = true
+risk_in_obs = true
+beta_r = 0.5
+promise_factors = [0.5, 0.75, 1.0, 1.5]
+t0 = 15.0
+bc_weight = 1.0
+shaping = true

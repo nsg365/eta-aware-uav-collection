@@ -81,6 +81,7 @@ change, and they change by exactly the elapsed time.
 Per decision, from the change in the simulator's running totals since the previous decision:
 
     R = beta_d * R_D  -  beta_e * R_UAV  -  beta_m * R_miss  -  beta_c * R_CH  -  beta_r * R_risk
+        -  beta_o * R_overflow
 
 | Term | Definition | Default weight |
 |---|---|---|
@@ -89,9 +90,15 @@ Per decision, from the change in the simulator's running totals since the previo
 | R_miss | scheduled windows that closed without the UAV (broken promises) | 1.0 |
 | R_CH | Wi-Fi energy of all CH-capable nodes / energy of one CH listening through one fixed window (2 × wakeHalfWidth × I_idle × V = 12 J) | 0.25 |
 | R_risk | A4/A4P only: for the chosen cluster, max(0, flight time + lateness quantile − time to promise − late window width) / P | 0.5 (A4/A4P), else 0 |
-| F (shaping) | potential-based: Φ = −beta_m × (promises that can no longer be kept: flight time > time to promise + late window width); F = γ^(Δt/T0)·Φ(s') − Φ(s) | on for all final variants |
+| R_overflow | readings lost because a CH buffer was full / d_scale (sent by ns-3 as the 8th bridge total) | 0 in all Phase 3 models; set in `configs/phase3_ppo_overload.toml` |
+| F (shaping) | potential-based: Φ = −beta_m × (promises that can no longer be kept: flight time > time to promise + late window width) − fill_shaping × Σ_k (estimated buffer_k / B_max)²; F = γ^(Δt/T0)·Φ(s') − Φ(s) | promise part on for all final variants; fill part 0 unless `fill_shaping` is set |
 
 Notes:
+- **R_D and R_overflow (Dec 2026).** R_D counts readings delivered, so a reading lost to overflow
+  already lowers it. R_overflow charges that loss separately, when it happens, with its own weight,
+  so the agent can trade extra flight for less overflow. The fill part of F points it at clusters
+  whose estimated buffer is nearly full. Both are for the overloaded scenario in
+  `docs/NEXT_STEPS.md`; with beta_o = 0 and fill_shaping = 0 the reward is unchanged.
 - **Shaping does not change which policy is best** (Ng et al. 1999); it only reports a broken
   promise at the moment it becomes unavoidable, not when the window later closes. Evaluation
   returns in the handoff leave F out.
