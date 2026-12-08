@@ -22,24 +22,7 @@ does worse, because every detour breaks promises made to other clusters.
 | Paper draft | `paper/` (build: `cd paper && tectonic main.tex`) |
 | Demo page | `demo/phase3/` (build: `python3 demo/phase3/build.py`, needs `results/`) |
 
-## 2. Is it publishable?
-
-Not yet as a regular conference paper. A reviewer would say:
-
-1. The proposed RL method ties a simple baseline (the tour), so the paper must be pitched around
-   the wake rule and the "tour is near-optimal under promises" finding, with PPO as evidence.
-2. The only learning baseline (Q-learning) is weak: small state, about 53k updates while its
-   exploration was set to decay over 100k.
-3. The wake rule is not compared with always-on and duty-cycled CHs in the final setting (the
-   simulator has both wake modes, so this is cheap).
-4. Agents were trained with the older noise; the retrain on 9–11 m/s
-   (`configs/phase3_ppo_sir.toml`, §12 of the handoff) did not finish.
-
-Realistic target: **IEEE WF-IoT 2027, deadline 1 March 2027** (has a UAV / advanced air mobility
-track). Confirm the date on the official site. ICUAS '27 (5 Feb 2027) is possible but less on
-topic.
-
-## 3. Overloaded scenario: where PPO should beat the tour (decided 8 Dec 2026)
+## 2. Overloaded scenario: where PPO should beat the tour (decided 8 Dec 2026)
 
 ### What sir asked for
 
@@ -71,6 +54,7 @@ overloaded conditions PPO beats it, at the cost of more UAV energy.*
 ### Tasks
 
 RL work is done by Nihar. Classical algorithms and simulator work: Prakruthi first, Shreya second.
+Writing up and presenting the results (paper, demo page, results tables, ablation runs): Thiaana.
 
 | # | Owner | Task | Needs |
 |---|---|---|---|
@@ -83,10 +67,13 @@ RL work is done by Nihar. Classical algorithms and simulator work: Prakruthi fir
 | S3 | Shreya | **Clean-up**: set the `uav_range_m` default in `configs/gaussian_hotspot.toml` and `clustering/topology.py` to 30 m (all our runs already use 30 m). | – |
 | R2 | Nihar | Add P3's rate settings to `configs/phase3_ppo_overload.toml`; train `A4P_ovf` and `A4P_ref` (about 40 min each); tune `beta_o` and `fill_shaping`. | P1, P3 |
 | R3 | Nihar | Evaluation config: normal and overloaded scenario, 10 held-out networks, PPO against tour, rate-aware tour, heuristics and Q-learning, paired CIs; report PDR (delivery), overflow loss and UAV energy. | R2, P2, S1 |
-| R4 | Nihar | Update the paper, demo page and `results_phase3_ppo/`. | R3 |
+| T1 | Thiaana | Update the paper (`paper/`), the demo page (`demo/phase3/`) and `results_phase3_ppo/` with the overloaded-scenario results: new tables and figures, delivery PDR and overflow loss reported separately, the claim "matches the tour in normal conditions, beats it when overloaded" only as far as R3 supports it. | R3 |
+| T2 | Thiaana | Statistics and figures for R3: paired differences with CIs for delivery PDR, overflow loss and UAV energy, normal against overloaded scenario, in the style of `results_phase4/`. | R3 |
+| T3 | Thiaana | **Ablations A7–A9** (no backup CH, takeover on a missed meeting, no survey lap): the switches exist (Phase 4); run them on 10 networks with the reduced noise and add them to `results_phase4/`. | – |
+| T4 | Thiaana | **Q-learning in `results_phase3_ppo/`**: its runs are in `results/qlearning_*` and on the demo page, but not in the exported tables and plots; add it to `scripts/export_phase3_results.py`. | – |
 
-Order: P1 first (everything depends on it); S1 and S3 in parallel at any time; then P2 and P3; then
-R2 to R4. P1 and P2 change the simulator, so open one pull request per task and run
+Order: P1 first (everything depends on it); S1, S3, T3 and T4 in parallel at any time; then P2 and
+P3; then R2 and R3; then T1 and T2. P1 and P2 change the simulator, so open one pull request per task and run
 `python3 -m pytest -q` before asking for a merge.
 
 ### Risks
@@ -96,19 +83,15 @@ R2 to R4. P1 and P2 change the simulator, so open one pull request per task and 
 - "PPO beats the tour in overloaded cases" must be shown, not assumed; P3 tells us early whether
   the gain exists.
 
-## 4. Other open items
+## 3. Other open items
 
-1. **Retrain on the reduced noise** (`configs/phase3_ppo_sir.toml`, handoff §12): A1–A4P on
+1. **Retrain on the reduced noise** (Nihar) (`configs/phase3_ppo_sir.toml`, handoff §12): A1–A4P on
    100-sensor networks (about 35–40 min each), A4M on the full mix (3–4 h). Then rerun the
    Gaussian, CH-sweep and burst evaluations with the new models.
-2. **A stronger learning baseline**: retrain Q-learning for its full schedule, and add one deep-RL
+2. **A stronger learning baseline** (Nihar): retrain Q-learning for its full schedule, and add one deep-RL
    method from a published UAV data-collection paper.
-3. **Ablations A7–A9** (no backup CH, takeover on a missed meeting, no survey lap): switches exist
-   (Thiaana, Phase 4); full runs still to do.
-4. **Q-learning in `results_phase3_ppo/`**: its runs are in `results/qlearning_*` and on the demo
-   page, but not yet in the exported tables and plots (`scripts/export_phase3_results.py`).
 
-## 5. How to resume
+## 4. How to resume
 
 ```bash
 cd wsn-uav && git pull
