@@ -110,3 +110,27 @@ def test_chosen_promise_length_is_used(settings, tmp_path):
     assert promised.sum() > env.K // 2
     assert np.median(length) == pytest.approx(1.5 * env.P, rel=0.03)
     env.close()
+
+
+def test_overflow_is_reported_and_penalised(settings, tmp_path):
+    # Small buffers make CHs overflow. The overflow sent over the bridge after each decision must
+    # add up to the simulator's own final count, and beta_o must lower the reward by exactly the
+    # penalty term.
+    from dataclasses import replace
+    s = replace(settings, beta_o=2.0,
+                simulation={**settings.simulation, "bufferCapacity": 40})
+    env = WsnUavEnv(s, out_dir=tmp_path / "ovf")
+    env.reset(options={"seed": 3})
+    start = env.prev_totals[7]
+    order, i, done, total = tour_order(env), 0, False, 0.0
+    while not done:
+        slot = int(np.flatnonzero(env.slot_cluster == order[i % env.K])[0])
+        _, r, done, _, parts = env.step(slot)
+        total += parts["overflow"]
+        base = (parts["data"] - s.beta_e * parts["uav_energy"] - s.beta_m * parts["missed"]
+                - s.beta_c * parts["ch_energy"])
+        assert r == pytest.approx(base - 2.0 * parts["overflow"] + parts.get("shaping", 0.0))
+        i += 1
+    m = json.loads((tmp_path / "ovf" / "s3" / "metrics.json").read_text())
+    assert m["data"]["overflow"] > 0
+    assert start + total * env.d_scale == pytest.approx(m["data"]["overflow"], rel=1e-6)

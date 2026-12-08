@@ -487,16 +487,17 @@ class ExternalPolicy : public RoutingPolicy
         NS_ABORT_MSG_IF(!m_in || !m_out, "external routing: cannot open bridge descriptors");
     }
 
-    // delivered generated windows_missed retry_successes flight_s hover_s ch_wifi_J
+    // delivered generated windows_missed retry_successes flight_s hover_s ch_wifi_J overflow
     void WriteTotals(const World& w) const
     {
-        uint64_t delivered = 0, generated = 0;
+        uint64_t delivered = 0, generated = 0, overflow = 0;
         uint32_t missed = 0, retried = 0;
 
         for (const Cluster& c : w.clusters)
         {
             delivered += c.delivered;
             generated += c.generated;
+            overflow += c.overflow;
             missed += c.windowsMissed;
             retried += c.retrySuccesses;
         }
@@ -512,14 +513,15 @@ class ExternalPolicy : public RoutingPolicy
         }
 
         std::fprintf(m_out,
-                     " %llu %llu %u %u %.6f %.6f %.6f",
+                     " %llu %llu %u %u %.6f %.6f %.6f %llu",
                      static_cast<unsigned long long>(delivered),
                      static_cast<unsigned long long>(generated),
                      missed,
                      retried,
                      w.uavFlightTime,
                      w.uavHoverTime,
-                     wifiJ);
+                     wifiJ,
+                     static_cast<unsigned long long>(overflow));
     }
 
     size_t m_decisions = 0;
