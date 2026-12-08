@@ -1,4 +1,4 @@
-# Overloaded scenario (docs/NEXT_STEPS.md §3): PPO with an overflow penalty in the reward.
+# Overloaded scenario (docs/NEXT_STEPS.md §2): PPO with an overflow penalty in the reward.
 # Some clusters generate data faster than others, so a fixed tour lets the fast ones overflow;
 # the agent can promise them a quicker return (promise lengths 0.5-1.5 x P) and is charged for
 # every reading lost to a full buffer (beta_o) on top of the usual reward.
