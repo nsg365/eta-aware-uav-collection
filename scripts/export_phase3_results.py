@@ -66,18 +66,38 @@ def table(runs: pd.DataFrame, group: str, label, variants: list[str]) -> str:
     for key, g in runs.groupby(group):
         tour = g[g.variant == "tour"].set_index("run.seed")["data.pdr"]
         lines.append(f"\n**{label(key, g)}**\n")
-        lines.append("| Policy | PDR | PDR minus tour (points) | On-time | CH energy (J) | UAV J per reading |")
-        lines.append("|---|---|---|---|---|---|")
+        # lines.append("| Policy | PDR | PDR minus tour (points) | On-time | CH energy (J) | UAV J per reading |")
+        # lines.append("|---|---|---|---|---|---|")
+        lines.append("| Policy | PDR | Delivery-adjusted PDR | PDR minus tour (points) | On-time | CH energy (J) | UAV J per reading |")
+        lines.append("|---|---|---|---|---|---|---|")
         for v in variants:
             x = g[g.variant == v]
             if x.empty:
                 continue
             diff = (x.set_index("run.seed")["data.pdr"] - tour) * 100
+            delivery = (
+                x["data.pdr_delivery"].dropna()
+                if "data.pdr_delivery" in x.columns
+                else pd.Series(dtype=float)
+            )
+            delivery_text = (
+                f"{delivery.mean():.3f} ± {ci95(delivery):.3f}"
+                if not delivery.empty
+                else "—"
+            )
             name = STYLE.get(v, (v,))[0]
+            # lines.append(
+            #     f"| {name} | {x['data.pdr'].mean():.3f} ± {ci95(x['data.pdr']):.3f} | "
+            #     f"{diff.mean():+.2f} ± {ci95(diff):.2f} | {x['wake.meeting_success_rate'].mean():.3f} | "
+            #     f"{x['energy.primary_ch_mean_J'].mean():.1f} | {x['uav_J_per_reading'].mean():.2f} |")
             lines.append(
                 f"| {name} | {x['data.pdr'].mean():.3f} ± {ci95(x['data.pdr']):.3f} | "
-                f"{diff.mean():+.2f} ± {ci95(diff):.2f} | {x['wake.meeting_success_rate'].mean():.3f} | "
-                f"{x['energy.primary_ch_mean_J'].mean():.1f} | {x['uav_J_per_reading'].mean():.2f} |")
+                f"{delivery_text} | "
+                f"{diff.mean():+.2f} ± {ci95(diff):.2f} | "
+                f"{x['wake.meeting_success_rate'].mean():.3f} | "
+                f"{x['energy.primary_ch_mean_J'].mean():.1f} | "
+                f"{x['uav_J_per_reading'].mean():.2f} |"
+            )
     return "\n".join(lines) + "\n"
 
 
@@ -175,6 +195,7 @@ def gaussian() -> str:
     show = BASELINES + ["ppo_A3", "ppo_A4", "ppo_A4P"]
     for metric, ylabel, title, scale in [
             ("data.pdr", "PDR (%)", "PDR vs Number of Sensors", 100.0),
+            ("data.pdr_delivery", "Delivery-adjusted PDR (%)", "Delivery-adjusted PDR vs Number of Sensors", 100.0),
             ("wake.meeting_success_rate", "Meetings on time (%)", "Meetings on Time vs Number of Sensors", 100.0),
             ("energy.primary_ch_mean_J", "Mean primary CH energy (J)", "CH Energy vs Number of Sensors", 1.0),
             ("uav_J_per_reading", "UAV energy per reading (J)", "UAV Energy per Delivered Reading", 1.0)]:
@@ -200,6 +221,16 @@ def bursts() -> str:
     plots.mkdir(exist_ok=True)
     bar_plot(runs, "data.pdr", "PDR", "Event Bursts: PDR (10 networks, 95 % CI)", variants, names,
              plots / "pdr.png")
+    if "data.pdr_delivery" in runs.columns:
+        bar_plot(
+            runs,
+            "data.pdr_delivery",
+            "Delivery-adjusted PDR",
+            "Event Bursts: Delivery-adjusted PDR (10 networks, 95 % CI)",
+            variants,
+            names,
+            plots / "pdr_delivery.png"
+        )
     bar_plot(runs, "bursts.overflow_ratio", "Share of burst data lost to full buffers",
              "Event Bursts: Burst Data Lost", variants, names, plots / "burst_loss.png")
     bar_plot(runs, "wake.meeting_success_rate", "Meetings on time", "Event Bursts: Meetings on Time",

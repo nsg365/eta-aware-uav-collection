@@ -569,7 +569,9 @@ for (const auto& c : clusters)
       << ", \"num_clusters\": " << K << ", \"topology_dir\": \"" << cfg.topologyDir
       << "\", \"wall_time_s\": " << wallSeconds << "},\n"
       << "  \"data\": {\"generated\": " << gen << ", \"delivered\": " << del
-      << ", \"pdr\": " << nan(gen > 0, double(del) / gen) << ", \"overflow\": " << ovf
+      << ", \"pdr\": " << nan(gen > 0, double(del) / gen)
+      << ", \"pdr_delivery\": " << nan(gen > ovf, double(del) / double(gen - ovf))
+      << ", \"overflow\": " << ovf
       << ", \"overflow_ratio\": " << nan(gen > 0, double(ovf) / gen) << ", \"lost_154\": " << l154
       << ", \"lost_wifi\": " << lostWifi << ", \"lost_ch_dead\": " << lchd
       << ", \"in_buffer_at_end\": " << buf << "},\n"
