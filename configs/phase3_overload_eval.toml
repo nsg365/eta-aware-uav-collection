@@ -1,0 +1,122 @@
+# Overloaded scenario evaluation (docs/NEXT_STEPS.md §2, task R3). The 10 held-out uniform
+# networks (100 sensors) with the reduced noise and 600-reading buffers, in two conditions:
+#   *_normal    every cluster generates at the same rate
+#   *_overload  20 % of the clusters read 5x faster (provisional values until P3)
+# The claim to test: PPO matches the tour in the normal case and beats it when overloaded.
+#   python3 -m experiments.run_experiment configs/phase3_overload_eval.toml -j 8
+#   python3 -m analysis.aggregate results/phase3_overload_eval/runs.csv
+
+[experiment]
+name = "phase3_overload_eval"
+num_sensors = [100]
+seeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+
+[topology]                    # must match configs/default.toml, which training used
+area_m = 500.0
+sensor_range_m = 80.0
+dbscan_kappa = 0.8
+dbscan_min_samples = 3
+uav_range_m = 30.0
+alpha = 0.5
+min_candidates = 2
+depot_x = 0.0
+depot_y = 0.0
+
+[simulation]
+simTime = 7200.0
+wakeMode = "scheduled"
+uavSpeedJitter = 0.1
+uavDelayProb = 0.0
+chFailureRate = 2.78e-5
+fastClusterShare = 0.2
+fastClusterRateFactor = 5.0
+bufferCapacity = 600
+
+[[variant]]
+name = "tour_normal"
+routing = "tour"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "rate_aware_tour_normal"
+routing = "rate-aware-tour"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "nearest_feasible_normal"
+routing = "nearest-feasible"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "data_greedy_normal"
+routing = "data-greedy"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "energy_data_score_normal"
+routing = "energy-data-score"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "q_learning_normal"
+routing = "q_learning"
+model = "models/phase3_qlearning/A4_qlearning.json"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "ppo_A4_normal"
+routing = "ppo"
+model = "models/phase3_ppo/A4_ppo-scoring_ws.zip"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "ppo_A4P_ref_normal"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_ref_ppo-scoring_ws.zip"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "ppo_A4P_ovf_normal"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_ovf_ppo-scoring_ws.zip"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "tour_overload"
+routing = "tour"
+
+[[variant]]
+name = "rate_aware_tour_overload"
+routing = "rate-aware-tour"
+
+[[variant]]
+name = "nearest_feasible_overload"
+routing = "nearest-feasible"
+
+[[variant]]
+name = "data_greedy_overload"
+routing = "data-greedy"
+
+[[variant]]
+name = "energy_data_score_overload"
+routing = "energy-data-score"
+
+[[variant]]
+name = "q_learning_overload"
+routing = "q_learning"
+model = "models/phase3_qlearning/A4_qlearning.json"
+
+[[variant]]
+name = "ppo_A4_overload"
+routing = "ppo"
+model = "models/phase3_ppo/A4_ppo-scoring_ws.zip"
+
+[[variant]]
+name = "ppo_A4P_ref_overload"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_ref_ppo-scoring_ws.zip"
+
+[[variant]]
+name = "ppo_A4P_ovf_overload"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_ovf_ppo-scoring_ws.zip"

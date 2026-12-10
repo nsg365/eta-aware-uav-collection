@@ -5,9 +5,8 @@
 #
 #   python3 -m routing.train configs/phase3_ppo_overload.toml --arch scoring --warm-start --variant A4P_ovf
 #
-# The different per-cluster rates come from the simulator (task P1 in docs/NEXT_STEPS.md). Until
-# that is merged this config trains with even rates, which is the "normal" case (the agent should
-# match the tour). beta_o and fill_shaping are starting values, to be tuned.
+# The different per-cluster rates come from the simulator (task P1 in docs/NEXT_STEPS.md); the
+# values below are provisional until P3. beta_o and fill_shaping are starting values, to be tuned.
 
 [train]
 name = "phase3_ppo_overload"
@@ -60,8 +59,12 @@ wakeMode = "scheduled"
 uavSpeedJitter = 0.1
 uavDelayProb = 0.0
 chFailureRate = 2.78e-5
-# Different rates per cluster (task P1): add the simulator's settings for them here, e.g. the
-# share of fast clusters and their rate factor, once they exist.
+# Different rates per cluster (P1). Provisional values until P3 fixes the scenario: 20 % of the
+# clusters read 5x faster and buffers hold 600 readings, where the tour loses about 18 % of the
+# data to overflow (5 networks).
+fastClusterShare = 0.2
+fastClusterRateFactor = 5.0
+bufferCapacity = 600
 
 [[variant]]
 name = "A4P_ovf"              # A4P + overflow penalty + fill shaping, promise 0.5-1.5 x P
