@@ -326,3 +326,56 @@ with only the variants that have no `.zip` yet. With fewer cores, add `--n-envs 
 of each variant) on a branch and open a PR, with the finished-variant lines of `train_sir.log`
 in the PR description (do not commit the log). Evaluation (Gaussian
 100/1000/2000 and the CH sweep) is then rerun with the new models on the Phase 3 side.
+
+## 13. Event bursts: can PPO beat the tour when traffic changes over time? (28 Nov)
+
+The simulator now has event bursts (`burstsPerHour`, `burstDuration`, `burstMultiplier` in
+`config.h`, off by default): at random times one random cluster's sensors read faster for a
+while. Every policy with the same seed sees the same bursts. Setting used: 100-sensor uniform
+networks, sir's noise, 4 bursts per hour, 20x for 30 min. A bursting cluster fills its buffer
+in about 5 min and one tour lap takes about 7 min, so the tour loses data at every burst.
+
+A4P was trained on this (`configs/phase3_ppo_bursts.toml`, promise lengths 0.5–1.5x of a lap)
+twice: with the usual copying step (A4P) and with the copying step fading out after 100k of
+300k decisions (A4Pb). Evaluation: `configs/phase3_bursts_eval.toml`, 10 held-out networks.
+
+| Policy | PDR | PDR minus tour | Burst data lost | On-time |
+|---|---|---|---|---|
+| Tour | 0.817 | — | 28 % | 100 % |
+| Data greedy | 0.624 | −19.3 ± 5.0 | 53 % | 25 % |
+| A4P trained without bursts | 0.762 | −5.5 ± 2.3 | 37 % | 84 % |
+| A4P trained on bursts | 0.817 | 0.0 (identical to the tour) | 28 % | 100 % |
+| A4Pb trained on bursts | 0.772 | −4.5 ± 1.9 | 33 % | 81 % |
+
+PPO either follows the tour exactly or leaves it and does worse: every detour to a full cluster
+breaks promises made to the others, and the UAV only learns of a burst at its next visit to
+that cluster. To beat the tour a policy would need earlier news of a burst or a way to change
+promises already made. All tables and plots: `results_phase3_ppo/README.md`.
+
+## 14. Q-learning baseline on every deployment, demo page and paper (28 Nov)
+
+Thiaana's tabular Q-learning baseline (`routing/q_learning.py`, `docs/Q_LEARNING.md`, adapted
+from Bouhamed et al., IEEE Access 2020) was run on the same networks as every Phase 3 evaluation:
+`configs/qlearning/*.toml`, results in `results/qlearning_<experiment>/`.
+
+| Deployment | Tour | PPO A4 | Q-learning |
+|---|---|---|---|
+| Uniform 100, stress noise (10 networks) | 0.972 | 0.973 | 0.718 |
+| Gaussian 1000 / 2000 sensors | 0.857 / 0.605 | 0.857 / 0.603 | 0.487 / 0.274 |
+| CH sweep, 6 / 20 clusters | 0.987 / 0.981 | 0.987 / 0.979 | 0.547 / 0.296 |
+| Event bursts | 0.817 | 0.817 (trained on bursts) | 0.451 |
+
+Its state describes only the nearest cluster, so it cannot tell the other candidates apart, and
+on unseen networks it often meets states it never saw, where all values are equal and it picks at
+random. Its result therefore varies between runs on the same networks (0.677 and 0.718 on the
+uniform set). The saved table has 52,862 updates while exploration was set to decay over 100,000,
+so it is a weak version of the method, not a fair measure of the original paper.
+
+**Demo page** (`demo/phase3/`): one page for the whole project (system, algorithms, PPO, results,
+robustness, limits). The mission replay shows six policies (tour, ER-PPO A4, plain PPO A1,
+nearest feasible, data greedy, Q-learning) on nine deployments, each with its 10 held-out
+networks. Formulas are written in LaTeX in `template.html` and turned into MathML by `build.py`
+(`latex2mathml`, no internet needed).
+
+**Paper** (`paper/`): `main.tex` with four figures (`make_figures.py` draws Figs. 2–4 from the
+results). Next steps, including sir's reward suggestion after the demo: `docs/NEXT_STEPS.md`.

@@ -1,6 +1,6 @@
+
 // Simulation configuration. Every field is a command-line argument of the same name;
 // experiments/run_experiment.py passes the [simulation] table of a TOML config verbatim.
-// Units are part of each description and are SI unless stated (s, m, m/s, W, J, A, dBm, dB).
 #ifndef WSN_UAV_CONFIG_H
 #define WSN_UAV_CONFIG_H
 
@@ -28,6 +28,11 @@ struct SimConfig
     uint32_t readingBytes = 32;    // application payload of one reading
     uint32_t bufferCapacity = 2000; // B_max at the CH, readings
     double lossProb154 = 0.0;      // Bernoulli loss on the abstracted 802.15.4 member->CH hop
+    // Event bursts: at random times (Poisson, burstsPerHour over the whole network) one random
+    // cluster's sensors read burstMultiplier times faster for burstDuration seconds.
+    double burstsPerHour = 0.0;    // 0 disables bursts
+    double burstDuration = 900.0;  // [s]
+    double burstMultiplier = 20.0; // reading-rate factor during a burst
 
     // Sensor energy (802.15.4 side is an analytic ledger; see docs/DESIGN_DECISIONS.md D1)
     double initialEnergy = 500.0; // E0 per sensor [J]; scaled down so depletion occurs in-horizon
@@ -90,6 +95,8 @@ struct SimConfig
     double planTimeout = 0.5;   // CH waits this long after DONE for a PLAN [s]
 
     // CH reliability and failover (paper Sec. III-F/G)
+    bool enableBackupCH = true; // false for A7: disable backup CH functionality
+    bool failoverOnMissedMeeting = false; // true for A8: trigger failover on missed UAV meeting
     double chFailureRate = 0.0;       // random primary failure hazard [1/s]
     double heartbeatInterval = 1.0;   // primary -> backup heartbeat interval [s]
     uint32_t missedHeartbeats = 3;    // m_h: consecutive misses before takeover
@@ -98,10 +105,13 @@ struct SimConfig
     double retryListen = 10.0;        // listen time of each retry window [s]; < retryInterval
     uint32_t maxMissedRetries = 5;    // M_max: misses before DISCOVERY
 
+    // Routing ablation
+    bool enableSurveyLap = true; // false for A9: disable initial survey lap
+
     void Register(ns3::CommandLine& cmd)
     {
         cmd.AddValue("topologyDir", "Directory with nodes.csv and clusters.csv (required)", topologyDir);
-        cmd.AddValue("outDir", "Output directory for metrics files", outDir);
+        cmd.AddValue("outDir", "Directory for metrics files", outDir);
         cmd.AddValue("seed", "ns-3 run number for all random streams", seed);
         cmd.AddValue("simTime", "Simulated mission horizon [s]", simTime);
         cmd.AddValue("energyCheckInterval", "Period of the node-death check [s]", energyCheckInterval);
@@ -114,6 +124,9 @@ struct SimConfig
         cmd.AddValue("readingBytes", "Bytes per reading", readingBytes);
         cmd.AddValue("bufferCapacity", "CH buffer capacity B_max [readings]", bufferCapacity);
         cmd.AddValue("lossProb154", "Loss probability of the abstracted 802.15.4 hop", lossProb154);
+        cmd.AddValue("burstsPerHour", "Event bursts per hour over the network (0 disables)", burstsPerHour);
+        cmd.AddValue("burstDuration", "Length of one event burst [s]", burstDuration);
+        cmd.AddValue("burstMultiplier", "Reading-rate factor of a bursting cluster", burstMultiplier);
         cmd.AddValue("initialEnergy", "Initial sensor energy E0 [J]", initialEnergy);
         cmd.AddValue("supplyVoltage", "Sensor supply voltage [V]", supplyVoltage);
         cmd.AddValue("rate154", "802.15.4 bit rate [bit/s]", rate154);
@@ -156,13 +169,19 @@ struct SimConfig
         cmd.AddValue("dutyPeriod", "Duty-cycle / discovery period T_b [s]", dutyPeriod);
         cmd.AddValue("dutyListen", "Listen time per duty period t_l [s]", dutyListen);
         cmd.AddValue("wakeHalfWidth", "Fixed scheduled wake-window half-width w [s]", wakeHalfWidth);
-        cmd.AddValue("adaptiveLateMargin", "Adaptive late-arrival wake margin [s]", adaptiveLateMargin);
+        cmd.AddValue("adaptiveLateMargin", "Adaptive late window margin [s]", adaptiveLateMargin);
         cmd.AddValue("adaptiveWindow", "Late window from the lateness quantile (else wakeHalfWidth)",
                      adaptiveWindow);
         cmd.AddValue("etaQuantile", "Empirical lateness percentile (0.80–0.99)", etaQuantile);
-        cmd.AddValue("etaMinSamples", "Minimum observations for adaptive ETA margin", etaMinSamples);
+        cmd.AddValue("etaMinSamples", "Minimum observations before adaptive estimation", etaMinSamples);
         cmd.AddValue("wDrift", "Maximum absolute per-CH clock offset [s]", wDrift);
         cmd.AddValue("planTimeout", "CH wait for PLAN after upload [s]", planTimeout);
+        cmd.AddValue("enableBackupCH",
+                     "Enable backup CH election, replication and failover",
+                     enableBackupCH);
+        cmd.AddValue("failoverOnMissedMeeting",
+                     "Trigger primary failover on a missed UAV meeting (A8)",
+                     failoverOnMissedMeeting);
         cmd.AddValue("chFailureRate", "Primary CH random failure hazard [1/s]", chFailureRate);
         cmd.AddValue("heartbeatInterval", "Primary-to-backup heartbeat interval [s]", heartbeatInterval);
         cmd.AddValue("missedHeartbeats", "Consecutive missed heartbeats before backup takeover m_h", missedHeartbeats);
@@ -170,6 +189,10 @@ struct SimConfig
         cmd.AddValue("retryInterval", "Retry spacing Delta_r [s]", retryInterval);
         cmd.AddValue("retryListen", "Listen time of each retry window [s]", retryListen);
         cmd.AddValue("maxMissedRetries", "Maximum missed retries before DISCOVERY M_max", maxMissedRetries);
+
+        cmd.AddValue("enableSurveyLap",
+                     "Enable the initial fixed survey lap (A9 ablation)",
+                     enableSurveyLap);
     }
 };
 

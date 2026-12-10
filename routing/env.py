@@ -27,7 +27,7 @@ from experiments.run_experiment import REPO, ns3_binary, sim_args
 K_MAX = 40  # default slot count; old models were trained with it
 SLOT_FEATURES = 13
 GLOBAL_FEATURES = 3
-TOTALS = 7  # delivered generated windows_missed retry_successes flight_s hover_s ch_wifi_J
+TOTALS = 8  # delivered generated windows_missed retry_successes flight_s hover_s ch_wifi_J overflow
 CLUSTER_FIELDS = 10  # meet_x meet_y buffer rate energy since until_promise missed never late_q
 
 # Defaults of the ns-3 program (simulation/ns3/wsn-uav/config.h) that the env needs.
@@ -57,8 +57,10 @@ class EnvSettings:
     beta_m: float = 1.0         # missed scheduled meetings
     beta_c: float = 0.0         # CH Wi-Fi energy (all CH-capable nodes)
     beta_r: float = 0.0         # A4: lateness risk of the chosen cluster
+    beta_o: float = 0.0         # readings lost to full CH buffers (overflow), in data units
     promise_factors: tuple = (1.0,)  # promise lengths (x P) the policy may choose; (1,) = fixed
     shaping: bool = False       # potential-based shaping on promises that can no longer be kept
+    fill_shaping: float = 0.0   # weight of potential-based shaping on estimated buffer fill
     gamma: float = 0.99         # discount per t0 seconds, used by the shaping term
     t0: float = 15.0
     cache: Path = REPO / "results" / "rl_cache"
@@ -163,10 +165,11 @@ class WsnUavEnv(gym.Env):
             parts["risk"] = risk
         now = msg.get("now", self.sim["simTime"])
         parts["dt"] = now - before["now"]
-        if self.s.shaping:
-            # F = gamma^(dt/t0) * Phi(s') - Phi(s), Phi = -beta_m * (promises already unkeepable).
-            # Potential-based, so it does not change which policy is optimal (Ng et al. 1999);
-            # it charges a broken promise when it becomes unavoidable, not when its window closes.
+        if self.s.shaping or self.s.fill_shaping:
+            # F = gamma^(dt/t0) * Phi(s') - Phi(s), Phi in _potential. Potential-based, so it does
+            # not change which policy is optimal (Ng et al. 1999): it charges a broken promise when
+            # it becomes unavoidable, and (fill_shaping) rewards emptying nearly full buffers as
+            # soon as it happens instead of only when overflow is avoided later.
             phi_after = 0.0 if kind == "E" else self._potential(msg)
             f = self.s.gamma ** (parts["dt"] / self.s.t0) * phi_after - self._potential(before)
             reward += f
@@ -305,21 +308,33 @@ class WsnUavEnv(gym.Env):
         uav = (d[4] * self.sim["flightPower"] + d[5] * self.sim["hoverPower"]) / self.e_scale
         missed = d[2]
         ch = d[6] / self.c_scale
+        overflow = d[7] / self.d_scale
         r = (self.s.beta_d * data - self.s.beta_e * uav - self.s.beta_m * missed
-             - self.s.beta_c * ch)
-        return float(r), {"data": data, "uav_energy": uav, "missed": missed, "ch_energy": ch}
+             - self.s.beta_c * ch - self.s.beta_o * overflow)
+        return float(r), {"data": data, "uav_energy": uav, "missed": missed, "ch_energy": ch,
+                          "overflow": overflow}
 
     def _late_width(self, cl: np.ndarray) -> np.ndarray:
         return cl[:, 9] if self.sim.get("adaptiveWindow", True) else \
             np.full(len(cl), self.sim["wakeHalfWidth"])
 
     def _potential(self, msg: dict) -> float:
-        """-beta_m x number of outstanding promises the UAV can no longer keep even by flying
-        straight there now (arrival after the end of the CH's listening window)."""
+        """Sum of two terms, each on only when switched on:
+        shaping: -beta_m x number of outstanding promises the UAV can no longer keep even by
+        flying straight there now (arrival after the end of the CH's listening window);
+        fill_shaping: -fill_shaping x sum over clusters of (estimated buffer / B_max)^2, so
+        emptying a nearly full buffer raises the potential far more than emptying a light one.
+        Both use only UAV-side estimates."""
         cl = msg["clusters"]
-        travel = np.hypot(cl[:, 0] - msg["x"], cl[:, 1] - msg["y"]) / self.sim["uavSpeed"]
-        lost = (cl[:, 6] >= 0) & (travel > cl[:, 6] + self._late_width(cl))
-        return -self.s.beta_m * float(lost.sum())
+        phi = 0.0
+        if self.s.shaping:
+            travel = np.hypot(cl[:, 0] - msg["x"], cl[:, 1] - msg["y"]) / self.sim["uavSpeed"]
+            lost = (cl[:, 6] >= 0) & (travel > cl[:, 6] + self._late_width(cl))
+            phi -= self.s.beta_m * float(lost.sum())
+        if self.s.fill_shaping:
+            fill = np.clip(cl[:, 2] / self.sim["bufferCapacity"], 0.0, 1.0)
+            phi -= self.s.fill_shaping * float(np.sum(fill ** 2))
+        return phi
 
     def _risk(self, msg: dict, k: int) -> float:
         """Lateness risk of flying to cluster k now (eq. 30 in spirit): how far a pessimistic
