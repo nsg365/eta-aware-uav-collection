@@ -136,6 +136,136 @@ class TourPolicy : public RoutingPolicy
     size_t m_i = 0;
 };
 
+// Fixed survey tour with additional visits for clusters approaching buffer overflow.
+class RateAwareTourPolicy : public RoutingPolicy
+{
+  public:
+    uint32_t Next(const World& w,
+                  const std::vector<ClusterBelief>& beliefs,
+                  double,
+                  double,
+                  uint32_t currentCluster,
+                  double) override
+    {
+        m_factor = 1.0;
+
+        // Preserve the complete initial survey lap.
+        if (m_decisions < w.tourOrder.size())
+        {
+            return w.tourOrder[m_decisions++];
+        }
+
+        // After the survey, service clusters whose promised return is overdue.
+        // The most overdue cluster is selected first.
+        uint32_t dueCluster = UINT32_MAX;
+        double mostOverdue = 0.0;
+
+        for (const Cluster& c : w.clusters)
+        {
+            const ClusterBelief& b = beliefs.at(c.id);
+
+            if (c.id == currentCluster || b.neverContacted ||
+                b.timeUntilPromise > 0.0)
+            {
+                continue;
+            }
+
+            if (dueCluster == UINT32_MAX ||
+                b.timeUntilPromise < mostOverdue)
+            {
+                dueCluster = c.id;
+                mostOverdue = b.timeUntilPromise;
+            }
+        }
+
+        uint32_t selected = dueCluster;
+
+        // If no promise is due, continue the original fixed tour.
+        // A diversion does not advance the tour cursor.
+        if (selected == UINT32_MAX)
+        {
+            for (size_t attempt = 0; attempt < w.tourOrder.size(); ++attempt)
+            {
+                const uint32_t candidate =
+                    w.tourOrder[m_tourIndex % w.tourOrder.size()];
+
+                ++m_tourIndex;
+
+                if (candidate != currentCluster)
+                {
+                    selected = candidate;
+                    break;
+                }
+            }
+        }
+
+        NS_ABORT_MSG_IF(selected == UINT32_MAX,
+                        "Rate-aware tour found no cluster to visit");
+
+        // Estimate time until the selected cluster's buffer fills.
+        const ClusterBelief& b = beliefs.at(selected);
+        const double remaining =
+            std::max(0.0, static_cast<double>(w.cfg.bufferCapacity) -
+                              b.estimatedBuffer);
+
+        if (b.estimatedGenerationRate > 0.0)
+        {
+            const double timeToOverflow =
+                remaining / b.estimatedGenerationRate;
+
+            if (timeToOverflow < PromisePeriodEstimate(w))
+            {
+                m_factor = 0.5;
+            }
+        }
+
+        return selected;
+    }
+
+    bool CommitsToOrder() const override
+    {
+        return false;
+    }
+
+    double PromiseFactor() const override
+    {
+        return m_factor;
+    }
+
+  private:
+    // Use the same nominal tour-period calculation as the simulator's
+    // promise horizon: planned-speed travel plus one hover budget per stop.
+    double PromisePeriodEstimate(const World& w) const
+    {
+        const auto& order = w.tourOrder;
+        if (order.empty())
+        {
+            return std::numeric_limits<double>::max();
+        }
+
+        const double speed = w.cfg.planSpeedFactor * w.cfg.uavSpeed;
+        if (speed <= 0.0)
+        {
+            return std::numeric_limits<double>::max();
+        }
+
+        double period = 0.0;
+        for (size_t i = 0; i < order.size(); ++i)
+        {
+            const Cluster& a = w.clusters[order[i]];
+            const Cluster& b = w.clusters[order[(i + 1) % order.size()]];
+
+            period += w.cfg.hoverBudget +
+                      std::hypot(b.meetX - a.meetX, b.meetY - a.meetY) / speed;
+        }
+        return period;
+    }
+
+    size_t m_decisions = 0;
+    size_t m_tourIndex = 0;
+    double m_factor = 1.0;
+};
+
 // Select the nearest feasible cluster, falling back to the
 // longest-unvisited cluster when none is feasible.
 class NearestFeasiblePolicy : public RoutingPolicy
@@ -536,6 +666,9 @@ MakeRoutingPolicy(const std::string& name)
     if (name == "tour")
         return std::make_unique<TourPolicy>();
 
+    if (name == "rate-aware-tour")
+        return std::make_unique<RateAwareTourPolicy>();
+
     if (name == "nearest-feasible")
         return std::make_unique<NearestFeasiblePolicy>();
 
@@ -549,7 +682,7 @@ MakeRoutingPolicy(const std::string& name)
         return std::make_unique<ExternalPolicy>();
 
     NS_FATAL_ERROR("Unknown routing policy '" << name
-                   << "' (available: tour, nearest-feasible, data-greedy, energy-data-score, external)");
+                   << "' (available: tour, rate-aware-tour, nearest-feasible, data-greedy, energy-data-score, external)");
 }
 
 } // namespace wsnuav

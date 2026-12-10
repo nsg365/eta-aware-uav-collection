@@ -47,6 +47,7 @@ struct Cluster
     int32_t backup;
     uint32_t size;
     uint32_t tourIndex;
+    double trafficMultiplier = 1.0;
     std::vector<uint32_t> feasibleCandidates; // Eq. (2) candidates retained for failover re-election
 
     uint64_t buffer = 0;       // readings held by the current primary CH

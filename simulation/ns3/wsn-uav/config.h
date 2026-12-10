@@ -23,6 +23,8 @@ struct SimConfig
 
     // Traffic (sensor readings)
     double readingRate = 0.1;      // readings/s per sensor (Poisson)
+    double fastClusterShare = 0.0;       // fraction of clusters assigned faster traffic
+    double fastClusterRateFactor = 2.0;  // generation-rate multiplier for fast clusters
     uint32_t readingBytes = 32;    // application payload of one reading
     uint32_t bufferCapacity = 2000; // B_max at the CH, readings
     double lossProb154 = 0.0;      // Bernoulli loss on the abstracted 802.15.4 member->CH hop
@@ -115,6 +117,10 @@ struct SimConfig
         cmd.AddValue("energyCheckInterval", "Period of the node-death check [s]", energyCheckInterval);
         cmd.AddValue("lifetimeDeadFraction", "Dead fraction defining lifetime_x", lifetimeDeadFraction);
         cmd.AddValue("readingRate", "Poisson reading rate per sensor [1/s]", readingRate);
+        cmd.AddValue("fastClusterShare", "Fraction of clusters with faster reading generation [0,1]",
+                     fastClusterShare);
+        cmd.AddValue("fastClusterRateFactor", "Reading-rate multiplier for fast clusters (>=1)",
+                     fastClusterRateFactor);
         cmd.AddValue("readingBytes", "Bytes per reading", readingBytes);
         cmd.AddValue("bufferCapacity", "CH buffer capacity B_max [readings]", bufferCapacity);
         cmd.AddValue("lossProb154", "Loss probability of the abstracted 802.15.4 hop", lossProb154);

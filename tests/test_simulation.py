@@ -135,3 +135,45 @@ def test_delivery_adjusted_pdr_is_null_when_all_readings_overflow(topology, tmp_
 
     # Adjusted PDR has a zero denominator.
     assert d["pdr_delivery"] is None
+
+def test_cluster_generation_rates_are_fixed_and_seeded(topology, tmp_path):
+    kwargs = dict(
+        wakeMode="scheduled",
+        seed=7,
+        fastClusterShare=0.5,
+        fastClusterRateFactor=3.0,
+    )
+
+    run(topology, tmp_path / "a", **kwargs)
+    run(topology, tmp_path / "b", **kwargs)
+
+    with open(tmp_path / "a" / "per_cluster.csv", newline="") as f:
+        rows_a = list(csv.DictReader(f))
+    with open(tmp_path / "b" / "per_cluster.csv", newline="") as f:
+        rows_b = list(csv.DictReader(f))
+
+    multipliers_a = [float(row["traffic_multiplier"]) for row in rows_a]
+    multipliers_b = [float(row["traffic_multiplier"]) for row in rows_b]
+
+    assert multipliers_a == multipliers_b
+    expected_fast = int(0.5 * len(rows_a) + 0.5)
+    assert multipliers_a.count(3.0) == expected_fast
+    assert multipliers_a.count(1.0) == len(rows_a) - expected_fast
+
+    run(topology, tmp_path / "disabled", wakeMode="scheduled", seed=7)
+    with open(tmp_path / "disabled" / "per_cluster.csv", newline="") as f:
+        disabled_rows = list(csv.DictReader(f))
+    assert all(float(row["traffic_multiplier"]) == 1.0 for row in disabled_rows)
+
+def test_rate_aware_tour_runs_and_conserves_readings(topology, tmp_path):
+    m = run(topology, tmp_path, wakeMode="scheduled",
+            routing="rate-aware-tour")
+
+    d = m["data"]
+    accounted = (d["delivered"] + d["overflow"] + d["lost_154"]
+                 + d["lost_wifi"] + d["lost_ch_dead"]
+                 + d["in_buffer_at_end"])
+
+    assert m["run"]["routing"] == "rate-aware-tour"
+    assert d["generated"] > 0
+    assert d["generated"] == accounted

@@ -629,7 +629,7 @@ for (const auto& c : clusters)
       << "}\n";
 
     std::ofstream pc(cfg.outDir + "/per_cluster.csv");
-    pc << "cluster_id,size,generated,delivered,overflow,lost_154,lost_wifi,lost_ch_dead,in_buffer,"
+    pc << "cluster_id,size,traffic_multiplier,generated,delivered,overflow,lost_154,lost_wifi,lost_ch_dead,in_buffer,"
       "primary_failures,backup_promotions,failures_no_backup,failures_backup_dead,"
       "lost_during_failover,last_failover_time_s,"
       "visits,contacts,failed_contacts,discovery_contacts,"
@@ -639,7 +639,7 @@ for (const auto& c : clusters)
     for (size_t k = 0; k < K; ++k)
     {
         const auto& c = clusters[k];
-        pc << c.id << "," << c.size << "," << c.generated << "," << c.delivered << "," << c.overflow
+        pc << c.id << "," << c.size << "," << c.trafficMultiplier << "," << c.generated << "," << c.delivered << "," << c.overflow
            << "," << c.lost154 << "," << c.sentWifi - c.delivered << "," << c.lostChDead << ","
            << c.buffer << "," << c.primaryFailures << "," << c.backupPromotions << ","
            << c.failuresNoBackup << "," << c.failuresBackupDead << ","
