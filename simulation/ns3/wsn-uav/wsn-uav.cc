@@ -49,6 +49,7 @@ constexpr int64_t STREAM_WIFI = 200000;
 constexpr int64_t STREAM_CLOCK_DRIFT = 100004;
 constexpr int64_t STREAM_CH_FAILURE = 100005;
 constexpr int64_t STREAM_BURST = 100006;
+constexpr int64_t STREAM_CLUSTER_RATES = 100008;
 
 World g_world;
 std::vector<Ptr<ExponentialRandomVariable>> g_interArrival;
@@ -313,6 +314,10 @@ Validate(const SimConfig& c, const RoutingPolicy& policy)
                     "need 0 <= uavDelayMin <= uavDelayMax");
     NS_ABORT_MSG_IF(c.wDrift < 0.0,
                     "wDrift must be non-negative");
+    NS_ABORT_MSG_IF(!(c.fastClusterShare >= 0.0 && c.fastClusterShare <= 1.0),
+                    "fastClusterShare must be in [0, 1]");
+    NS_ABORT_MSG_IF(!(c.fastClusterRateFactor >= 1.0),
+                    "fastClusterRateFactor must be >= 1");
 
     NS_ABORT_MSG_IF(c.chFailureRate < 0.0,
                     "chFailureRate must be >= 0");
@@ -343,6 +348,42 @@ Validate(const SimConfig& c, const RoutingPolicy& policy)
 
 } // namespace
 
+
+void
+AssignClusterTrafficMultipliers()
+{
+    const SimConfig& cfg = g_world.cfg;
+    const size_t K = g_world.clusters.size();
+    const size_t nFast = static_cast<size_t>(cfg.fastClusterShare * K + 0.5);
+
+    if (nFast == 0 || cfg.fastClusterRateFactor == 1.0)
+    {
+        return;
+    }
+
+    std::vector<uint32_t> order(K);
+    for (uint32_t k = 0; k < K; ++k)
+    {
+        order[k] = k;
+    }
+
+    // Dedicated stream: assignment is reproducible and independent of traffic streams.
+    auto rv = CreateObject<UniformRandomVariable>();
+    rv->SetStream(STREAM_CLUSTER_RATES);
+
+    // Fisher-Yates shuffle, then select exactly nFast clusters.
+    for (size_t i = K; i > 1; --i)
+    {
+        const uint32_t j = rv->GetInteger(0, static_cast<uint32_t>(i - 1));
+        std::swap(order[i - 1], order[j]);
+    }
+
+    for (size_t i = 0; i < nFast; ++i)
+    {
+        g_world.clusters[order[i]].trafficMultiplier = cfg.fastClusterRateFactor;
+    }
+}
+
 int
 main(int argc, char* argv[])
 {
@@ -358,6 +399,8 @@ main(int argc, char* argv[])
     RngSeedManager::SetRun(cfg.seed);
 
     g_world.LoadTopology(cfg.topologyDir);
+    AssignClusterTrafficMultipliers();
+
     const size_t N = g_world.sensors.size();
     const size_t K = g_world.clusters.size();
     Vector depot = ReadDepot(cfg.topologyDir);
@@ -544,7 +587,9 @@ main(int argc, char* argv[])
     for (uint32_t id = 0; id < N; ++id)
     {
         auto rv = CreateObject<ExponentialRandomVariable>();
-        rv->SetAttribute("Mean", DoubleValue(1.0 / cfg.readingRate));
+        const double sensorRate =
+            cfg.readingRate * g_world.clusters.at(g_world.sensors[id].cluster).trafficMultiplier;
+        rv->SetAttribute("Mean", DoubleValue(1.0 / sensorRate));
         rv->SetStream(STREAM_TRAFFIC + id);
         g_interArrival.push_back(rv);
         Simulator::Schedule(Seconds(rv->GetValue()), &GenerateReading, id);
