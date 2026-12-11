@@ -87,3 +87,37 @@ promise_factors = [0.5, 0.75, 1.0, 1.5]
 t0 = 15.0
 bc_weight = 1.0
 shaping = true
+
+# Second round. A planned cycle that visits the fast clusters twice per lap beats the tour by
+# about 5 PDR points here, so a better policy exists. These variants give PPO finer promise
+# lengths (the planned cycle needs about 0.5-0.8 x P for fast clusters and 1.2-1.4 x P for the
+# rest), let the pull towards the tour fade out after 150k steps instead of lasting the whole
+# run, and train for 1M steps.
+#
+#   python3 -m routing.train configs/phase3_ppo_overload.toml --arch scoring --warm-start --variant A4P_ovf2 --timesteps 1000000
+
+[[variant]]
+name = "A4P_ovf2"             # overflow penalty, fine promise lengths, short tour pull
+adaptiveWindow = true
+risk_in_obs = true
+beta_r = 0.5
+beta_o = 1.0
+fill_shaping = 0.5
+promise_factors = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.4, 1.6]
+t0 = 15.0
+bc_weight = 1.0
+bc_decay_steps = 150_000
+shaping = true
+
+[[variant]]
+name = "A4P_ovf3"             # as A4P_ovf2 with a stronger overflow penalty
+adaptiveWindow = true
+risk_in_obs = true
+beta_r = 0.5
+beta_o = 3.0
+fill_shaping = 1.0
+promise_factors = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.4, 1.6]
+t0 = 15.0
+bc_weight = 1.0
+bc_decay_steps = 150_000
+shaping = true

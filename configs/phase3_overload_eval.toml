@@ -82,6 +82,18 @@ model = "models/phase3_ppo_overload/A4P_ovf_ppo-scoring_ws.zip"
 fastClusterShare = 0.0
 
 [[variant]]
+name = "ppo_A4P_ovf2_normal"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_ovf2_ppo-scoring_ws.zip"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "ppo_A4P_ovf3_normal"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_ovf3_ppo-scoring_ws.zip"
+fastClusterShare = 0.0
+
+[[variant]]
 name = "tour_overload"
 routing = "tour"
 
@@ -120,3 +132,13 @@ model = "models/phase3_ppo_overload/A4P_ref_ppo-scoring_ws.zip"
 name = "ppo_A4P_ovf_overload"
 routing = "ppo"
 model = "models/phase3_ppo_overload/A4P_ovf_ppo-scoring_ws.zip"
+
+[[variant]]
+name = "ppo_A4P_ovf2_overload"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_ovf2_ppo-scoring_ws.zip"
+
+[[variant]]
+name = "ppo_A4P_ovf3_overload"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_ovf3_ppo-scoring_ws.zip"
