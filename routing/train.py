@@ -35,7 +35,8 @@ ENV_KEYS = {"risk_in_obs", "beta_d", "beta_e", "beta_m", "beta_c", "beta_r", "be
             "promise_factors", "shaping", "fill_shaping", "k_max", "teacher"}
 # Variant keys for training only (routing/ppo_extras.py): time-based discount (t0 seconds),
 # staying near the tour (bc_weight, bc_decay_steps), and the Phase 0 layout to train on.
-TRAIN_KEYS = {"t0", "bc_weight", "bc_decay_steps", "topology_config", "areas", "networks"}
+TRAIN_KEYS = {"t0", "bc_weight", "bc_decay_steps", "topology_config", "areas", "networks",
+              "scenarios"}
 
 
 def load(config: Path) -> dict:
@@ -54,9 +55,10 @@ def variant_settings(cfg: dict, variant: dict, seeds: list[int]) -> EnvSettings:
         env["topology_config"] = REPO / topo
     areas = tuple(variant.get("areas", cfg["train"].get("areas", ())))
     networks = tuple(variant.get("networks", cfg["train"].get("networks", ())))
+    scenarios = tuple(variant.get("scenarios", cfg["train"].get("scenarios", ())))
     return EnvSettings(seeds=seeds, simulation=sim, num_sensors=cfg["train"]["num_sensors"],
                        gamma=cfg.get("ppo", {}).get("gamma", 0.99), t0=variant.get("t0", 15.0),
-                       areas=areas, networks=networks, **env)
+                       areas=areas, networks=networks, scenarios=scenarios, **env)
 
 
 def train_seeds(cfg: dict) -> list[int]:

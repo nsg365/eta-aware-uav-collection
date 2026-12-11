@@ -51,6 +51,8 @@ class EnvSettings:
     networks: tuple = ()        # training: network types to draw from, each a dict with a "name" and
                                 # [topology] overrides (e.g. num_sensors, deployment_mode); the seed
                                 # picks one; () = topology_config as is
+    scenarios: tuple = ()       # training: [simulation] overrides to draw from, one at random per
+                                # episode (e.g. normal and overloaded); () = simulation as is
     risk_in_obs: bool = False   # A2+: lateness quantile per cluster in the observation
     beta_d: float = 1.0         # delivered data
     beta_e: float = 0.2         # UAV flight + hover energy
@@ -167,6 +169,7 @@ class WsnUavEnv(gym.Env):
         self.action_space = gym.spaces.Discrete(settings.k_max * self.nf)
         self.proc: subprocess.Popen | None = None
         self.episode = 0
+        self.scen: dict = {}  # this episode's scenario (EnvSettings.scenarios)
         self.seed_now = settings.seeds[0]
 
     # ---- episode control
@@ -176,6 +179,8 @@ class WsnUavEnv(gym.Env):
         self._close()
         options = options or {}
         self.seed_now = int(options.get("seed", self.np_random.choice(self.s.seeds)))
+        self.scen = (dict(self.s.scenarios[self.np_random.integers(len(self.s.scenarios))])
+                     if self.s.scenarios else {})
         self._load_topology(Path(options["topology"]) if "topology" in options
                             else ensure_topology(self.s, self.seed_now))
         self._spawn(options.get("out"))
@@ -271,7 +276,7 @@ class WsnUavEnv(gym.Env):
         if self.K > self.s.k_max:
             raise ValueError(f"{self.K} clusters > k_max={self.s.k_max}")
         n = sum(1 for _ in open(topo / "nodes.csv")) - 1
-        self.sim = {**SIM_DEFAULTS, **self.s.simulation}
+        self.sim = {**SIM_DEFAULTS, **self.s.simulation, **self.scen}
         self.P = promise_period(self.meet, tour, self.sim)
         self.span = float(np.abs(self.meet).max()) or 1.0
         # Readings generated network-wide during one average stop: the data scale.
@@ -287,7 +292,7 @@ class WsnUavEnv(gym.Env):
         if out is None:
             out = self.out_dir / f"s{self.seed_now}" if self.out_dir else \
                 self.s.cache / "episodes" / f"pid{os.getpid()}"
-        sim = {**self.s.simulation, "routing": "external", "seed": self.seed_now,
+        sim = {**self.s.simulation, **self.scen, "routing": "external", "seed": self.seed_now,
                "topologyDir": str(self.topo), "outDir": str(out),
                "bridgeFdIn": act_r, "bridgeFdOut": obs_w}
         self.log = tempfile.NamedTemporaryFile("w+", prefix="wsn-uav-", suffix=".log", delete=False)
