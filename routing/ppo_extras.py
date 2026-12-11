@@ -61,21 +61,22 @@ class DtCallback(BaseCallback):
 
 
 class DemoRegularizer(BaseCallback):
-    """Behaviour-cloning steps on tour decisions after each rollout, weight decaying linearly
-    from `weight` to 0 over `decay_steps` environment steps."""
+    """Behaviour-cloning steps on the teacher's decisions after each rollout, weight decaying
+    linearly from `weight` to `floor` over `decay_steps` environment steps (floor 0: the pull
+    ends; floor > 0: a weak pull stays for the rest of training)."""
 
     def __init__(self, obs, masks, actions, weight=1.0, decay_steps=200_000, batches=8,
-                 batch_size=256):
+                 batch_size=256, floor=0.0):
         super().__init__()
         self.obs, self.masks, self.actions = obs, masks, actions
-        self.weight, self.decay_steps = weight, decay_steps
+        self.weight, self.decay_steps, self.floor = weight, decay_steps, floor
         self.batches, self.batch_size = batches, batch_size
 
     def _on_step(self) -> bool:
         return True
 
     def _on_rollout_end(self) -> None:
-        w = self.weight * max(0.0, 1.0 - self.num_timesteps / self.decay_steps)
+        w = max(self.floor, self.weight * max(0.0, 1.0 - self.num_timesteps / self.decay_steps))
         if w <= 0:
             return
         policy = self.model.policy

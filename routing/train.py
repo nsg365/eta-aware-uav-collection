@@ -34,9 +34,10 @@ from routing.env import EnvSettings, make_env
 ENV_KEYS = {"risk_in_obs", "beta_d", "beta_e", "beta_m", "beta_c", "beta_r", "beta_o",
             "promise_factors", "shaping", "fill_shaping", "k_max", "teacher"}
 # Variant keys for training only (routing/ppo_extras.py): time-based discount (t0 seconds),
-# staying near the tour (bc_weight, bc_decay_steps), and the Phase 0 layout to train on.
-TRAIN_KEYS = {"t0", "bc_weight", "bc_decay_steps", "topology_config", "areas", "networks",
-              "scenarios"}
+# staying near the teacher (bc_weight, bc_decay_steps, bc_floor), and the Phase 0 layout to
+# train on.
+TRAIN_KEYS = {"t0", "bc_weight", "bc_decay_steps", "bc_floor", "topology_config", "areas",
+              "networks", "scenarios"}
 
 
 def load(config: Path) -> dict:
@@ -163,7 +164,8 @@ def train(cfg: dict, variant: dict, algo: str, arch: str, warm: bool, timesteps:
                 from routing.ppo_extras import DemoRegularizer
                 callbacks.append(DemoRegularizer(*demos, weight=variant["bc_weight"],
                                                  decay_steps=variant.get("bc_decay_steps",
-                                                                         timesteps)))
+                                                                         timesteps),
+                                                 floor=variant.get("bc_floor", 0.0)))
         model.learn(total_timesteps=timesteps, progress_bar=False,
                     callback=CallbackList(callbacks) if callbacks else None)
         vec.close()
