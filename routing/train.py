@@ -32,7 +32,7 @@ from experiments.run_experiment import REPO
 from routing.env import EnvSettings, make_env
 
 ENV_KEYS = {"risk_in_obs", "beta_d", "beta_e", "beta_m", "beta_c", "beta_r", "beta_o",
-            "promise_factors", "shaping", "fill_shaping", "k_max"}
+            "promise_factors", "shaping", "fill_shaping", "k_max", "teacher"}
 # Variant keys for training only (routing/ppo_extras.py): time-based discount (t0 seconds),
 # staying near the tour (bc_weight, bc_decay_steps), and the Phase 0 layout to train on.
 TRAIN_KEYS = {"t0", "bc_weight", "bc_decay_steps", "topology_config", "areas", "networks"}

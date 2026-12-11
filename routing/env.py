@@ -61,6 +61,7 @@ class EnvSettings:
     promise_factors: tuple = (1.0,)  # promise lengths (x P) the policy may choose; (1,) = fixed
     shaping: bool = False       # potential-based shaping on promises that can no longer be kept
     fill_shaping: float = 0.0   # weight of potential-based shaping on estimated buffer fill
+    teacher: str = "tour"       # warm-start teacher: "tour", or "double" (fast clusters twice per lap)
     gamma: float = 0.99         # discount per t0 seconds, used by the shaping term
     t0: float = 15.0
     cache: Path = REPO / "results" / "rl_cache"
@@ -106,6 +107,44 @@ def promise_period(meet: np.ndarray, tour: np.ndarray, sim: dict) -> float:
     return float(np.sum(legs / (sim["planSpeedFactor"] * sim["uavSpeed"]) + sim["hoverBudget"]))
 
 
+def double_visit_plan(meet: np.ndarray, tour: np.ndarray, rate: np.ndarray, sim: dict,
+                      P: float) -> tuple[list[int], np.ndarray]:
+    """Teacher for the overloaded scenario: the tour, plus a second visit to every cluster whose
+    buffer fills in less than one period (bufferCapacity / rate < P). The second visit goes on the
+    cheapest tour edge 25-75 % of a lap after the first. Returns the visit sequence (one lap) and,
+    for each position, the planned time until the same cluster is visited again, computed like P
+    (legs at planSpeedFactor * uavSpeed plus hoverBudget per stop)."""
+    T = [int(k) for k in tour]
+    n = len(T)
+    fast = set(np.flatnonzero(sim["bufferCapacity"] / np.maximum(rate, 1e-9) < P).tolist())
+    dist = lambda a, b: float(np.linalg.norm(meet[a] - meet[b]))
+    cum = np.concatenate([[0.0], np.cumsum([dist(T[i], T[(i + 1) % n]) for i in range(n)])])
+    lap = cum[-1]
+    extra: dict[int, list[int]] = {}
+    for i, f in enumerate(T):
+        if f not in fast:
+            continue
+        best = None
+        for j in range(n):
+            a, b = T[j], T[(j + 1) % n]
+            if f in (a, b) or not 0.25 <= ((cum[j] - cum[i]) % lap) / lap <= 0.75:
+                continue
+            cost = dist(a, f) + dist(f, b) - dist(a, b)
+            if best is None or cost < best[0]:
+                best = (cost, j)
+        if best:
+            extra.setdefault(best[1], []).append(f)
+    seq = [x for j in range(n) for x in [T[j], *extra.get(j, [])]]
+    m = len(seq)
+    leg = np.array([dist(seq[k], seq[(k + 1) % m]) for k in range(m)])
+    v, hover = sim["planSpeedFactor"] * sim["uavSpeed"], sim["hoverBudget"]
+    gaps = np.empty(m)
+    for k in range(m):
+        span = next(d for d in range(1, m + 1) if seq[(k + d) % m] == seq[k])
+        gaps[k] = sum(leg[(k + d) % m] for d in range(span)) / v + span * hover
+    return seq, gaps
+
+
 def parse(line: str) -> tuple[str, dict]:
     head, totals, *rest = line.split("|")
     h = head.split()
@@ -145,6 +184,7 @@ class WsnUavEnv(gym.Env):
             raise RuntimeError("mission ended before the survey lap finished; raise simTime")
         self.prev_totals = msg["totals"]
         self.episode += 1
+        self.plan = None  # double-visit teacher, built on first use
         return self._observe(msg), {}
 
     def step(self, action):
@@ -155,6 +195,12 @@ class WsnUavEnv(gym.Env):
         risk = self._risk(self.last_msg, cluster) if self.s.beta_r else 0.0
         before = self.last_msg
         factor = self.s.promise_factors[j]
+        if self.plan is not None:
+            seq = self.plan[0]
+            for d in range(2):  # the planned cluster, or the one after it if that was skipped
+                if seq[(self.plan_pos + d) % len(seq)] == cluster:
+                    self.plan_pos = (self.plan_pos + d + 1) % len(seq)
+                    break
         self.fact.write(f"{cluster} {factor}\n" if self.nf > 1 else f"{cluster}\n")
         self.fact.flush()
         kind, msg = self._read()
@@ -183,12 +229,29 @@ class WsnUavEnv(gym.Env):
         return self.mask.copy()
 
     def expert_action(self) -> int:
-        """Action of the tour here: the successor of the current cluster in tour order, with the
-        standard promise (1 x P). Used as the teacher for warm-starting from the tour."""
+        """Action of the warm-start teacher. "tour": the successor of the current cluster in tour
+        order, with the standard promise (1 x P). "double": the next stop of double_visit_plan,
+        promising the planned time until the next visit (nearest allowed promise length)."""
         cur = self.last_msg["current"]
+        if self.s.teacher == "double":
+            return self._plan_action(cur)
         target = self.tour[0] if cur < 0 else self.tour_next[cur]
         slot = int(np.flatnonzero(self.slot_cluster == target)[0])
         return slot * self.nf + list(self.s.promise_factors).index(1.0)
+
+    def _plan_action(self, cur: int) -> int:
+        if self.plan is None:
+            rate = self.last_msg["clusters"][:, 3]
+            self.plan = double_visit_plan(self.meet, self.tour, rate, self.sim, self.P)
+            seq = self.plan[0]
+            self.plan_pos = (seq.index(cur) + 1) % len(seq) if cur >= 0 else 0
+        seq, gaps = self.plan
+        k = self.plan_pos
+        if seq[k] == cur:
+            k = (k + 1) % len(seq)
+        slot = int(np.flatnonzero(self.slot_cluster == seq[k])[0])
+        j = int(np.argmin(np.abs(np.asarray(self.s.promise_factors) - gaps[k] / self.P)))
+        return slot * self.nf + j
 
     def close(self):
         self._close()

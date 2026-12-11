@@ -121,3 +121,43 @@ t0 = 15.0
 bc_weight = 1.0
 bc_decay_steps = 150_000
 shaping = true
+
+# Third round. Both variants above stayed exactly on the tour: every small change from the tour
+# is worse, so PPO never reaches the planned cycle. These start PPO from the planned cycle
+# instead (teacher = "double", routing/env.py double_visit_plan): the tour plus a second visit to
+# each cluster whose buffer fills in less than one period, promising the planned time until the
+# next visit. The promise lengths are fine (0.05 x P steps) because coarse ones break promises.
+# With equal rates the planned cycle is the tour itself.
+#
+#   python3 -m routing.train configs/phase3_ppo_overload.toml --arch scoring --warm-start --variant A4P_dbl --timesteps 1000000
+
+[[variant]]
+name = "A4P_dbl"              # planned-cycle teacher, pull towards it fades over the whole run
+adaptiveWindow = true
+risk_in_obs = true
+beta_r = 0.5
+beta_o = 1.0
+fill_shaping = 0.5
+teacher = "double"
+promise_factors = [0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95,
+                   1.0, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4, 1.45, 1.5, 1.55, 1.6, 1.65,
+                   1.7, 1.75, 1.8, 1.85, 1.9, 1.95, 2.0]
+t0 = 15.0
+bc_weight = 1.0
+shaping = true
+
+[[variant]]
+name = "A4P_dbl_free"         # as A4P_dbl, pull fades out after 150k steps
+adaptiveWindow = true
+risk_in_obs = true
+beta_r = 0.5
+beta_o = 1.0
+fill_shaping = 0.5
+teacher = "double"
+promise_factors = [0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95,
+                   1.0, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4, 1.45, 1.5, 1.55, 1.6, 1.65,
+                   1.7, 1.75, 1.8, 1.85, 1.9, 1.95, 2.0]
+t0 = 15.0
+bc_weight = 1.0
+bc_decay_steps = 150_000
+shaping = true
