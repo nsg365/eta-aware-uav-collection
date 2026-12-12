@@ -34,6 +34,12 @@ struct Sensor
     double e154Tx = 0, e154Rx = 0;
     ns3::Ptr<ns3::energy::DeviceEnergyModel> wifiEnergy; // null for plain members
 
+    // Historical energy consumed while this sensor acted as a primary CH.
+    double primaryListenEnergyJ = 0.0;
+
+    // Start time of the current primary role; -1 means not currently primary.
+    double primaryRoleStartTime = -1.0;
+
     bool alive = true;
     double deathTime = -1;
     uint64_t generated = 0;
