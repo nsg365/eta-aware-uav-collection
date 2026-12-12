@@ -174,6 +174,15 @@ World::LoadTopology(const std::string& dir)
             }
         }
     }
+
+    // Initial primary CHs start their primary listening-energy accounting at t = 0.
+    for (auto& s : sensors)
+    {
+        if (s.role == Role::PRIMARY)
+        {
+            s.primaryRoleStartTime = 0.0;
+        }
+    }
 }
 
 double
@@ -230,6 +239,22 @@ World::PromoteBackup(uint32_t clusterId, double now)
         return false;
     }
 
+    // Close the old primary's listening-energy interval.
+    // If it died before failure detection, charge only until its actual death.
+    const double primaryEndTime = oldPrimary.alive ? now : oldPrimary.deathTime;
+
+    if (oldPrimary.primaryRoleStartTime >= 0.0)
+    {
+        const double primaryListenPower =
+            cfg.chListenDuty154 * (cfg.rxPower154 - cfg.sleepPower);
+
+        oldPrimary.primaryListenEnergyJ +=
+            primaryListenPower *
+            std::max(0.0, primaryEndTime - oldPrimary.primaryRoleStartTime);
+
+        oldPrimary.primaryRoleStartTime = -1.0;
+    }
+
     // Recover as much of the primary's failure-time buffer as the
     // backup's replicated copy contains.
     uint64_t recovered =
@@ -241,6 +266,7 @@ World::PromoteBackup(uint32_t clusterId, double now)
     // Change cluster and sensor roles.
     oldPrimary.role = Role::MEMBER;
     backup.role = Role::PRIMARY;
+    backup.primaryRoleStartTime = now;
     c.primary = backup.id;
 
     // Restore the backup's replicated data.
@@ -312,16 +338,31 @@ World::ElectBackup(uint32_t clusterId, double now)
 double
 World::SensorEnergyUsed(const Sensor& s, double now) const
 {
-    double t = s.alive ? now : s.deathTime;
+    // A dead sensor stops consuming energy at its actual death time.
+    const double t = s.alive ? now : s.deathTime;
+
+    // Base energy consumption.
     double e = cfg.sleepPower * t + s.e154Tx + s.e154Rx;
-    if (s.role == Role::PRIMARY)
+
+    // Add energy consumed during all completed primary-role intervals.
+    e += s.primaryListenEnergyJ;
+
+    // Add energy consumed during the current primary-role interval.
+    // For a dead primary, this interval ends at deathTime, not at now.
+    if (s.primaryRoleStartTime >= 0.0)
     {
-        e += cfg.chListenDuty154 * (cfg.rxPower154 - cfg.sleepPower) * t;
+        const double primaryListenPower =
+            cfg.chListenDuty154 * (cfg.rxPower154 - cfg.sleepPower);
+
+        e += primaryListenPower *
+             std::max(0.0, t - s.primaryRoleStartTime);
     }
+
     if (s.wifiEnergy)
     {
         e += s.wifiEnergy->GetTotalEnergyConsumption();
     }
+
     return e;
 }
 
@@ -569,7 +610,9 @@ for (const auto& c : clusters)
       << ", \"num_clusters\": " << K << ", \"topology_dir\": \"" << cfg.topologyDir
       << "\", \"wall_time_s\": " << wallSeconds << "},\n"
       << "  \"data\": {\"generated\": " << gen << ", \"delivered\": " << del
-      << ", \"pdr\": " << nan(gen > 0, double(del) / gen) << ", \"overflow\": " << ovf
+      << ", \"pdr\": " << nan(gen > 0, double(del) / gen)
+      << ", \"pdr_delivery\": " << nan(gen > ovf, double(del) / double(gen - ovf))
+      << ", \"overflow\": " << ovf
       << ", \"overflow_ratio\": " << nan(gen > 0, double(ovf) / gen) << ", \"lost_154\": " << l154
       << ", \"lost_wifi\": " << lostWifi << ", \"lost_ch_dead\": " << lchd
       << ", \"in_buffer_at_end\": " << buf << "},\n"

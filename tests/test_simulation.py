@@ -105,6 +105,36 @@ def test_missed_promises_are_retried_and_counted_once(topology, tmp_path):
     assert 0 < r["retry_successes"] <= w["windows_missed"]
     assert r["primary_failures"] == 0
 
+def test_delivery_adjusted_pdr_excludes_only_overflow(topology, tmp_path):
+    d = run(topology, tmp_path)["data"]
+
+    assert d["generated"] > 0
+
+    # Original PDR must retain its existing definition.
+    assert d["pdr"] == pytest.approx(
+        d["delivered"] / d["generated"]
+    )
+
+    # The adjusted PDR excludes only buffer overflow.
+    denominator = d["generated"] - d["overflow"]
+    assert denominator > 0
+    assert d["pdr_delivery"] == pytest.approx(
+        d["delivered"] / denominator
+    )
+
+
+def test_delivery_adjusted_pdr_is_null_when_all_readings_overflow(topology, tmp_path):
+    d = run(topology, tmp_path, bufferCapacity=0)["data"]
+
+    assert d["generated"] > 0
+    assert d["overflow"] == d["generated"]
+    assert d["delivered"] == 0
+
+    # Original PDR remains defined because generated > 0.
+    assert d["pdr"] == 0.0
+
+    # Adjusted PDR has a zero denominator.
+    assert d["pdr_delivery"] is None
 
 def test_cluster_generation_rates_are_fixed_and_seeded(topology, tmp_path):
     kwargs = dict(
