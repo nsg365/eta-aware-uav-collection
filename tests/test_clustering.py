@@ -10,6 +10,14 @@ def topo(request):
     p = TopologyParams(num_sensors=n, seed=seed, sensor_range_m=80.0)
     return p, *build_topology(p)
 
+def test_default_uav_range_is_30m():
+    p = TopologyParams()
+    assert p.uav_range_m == 30.0
+
+
+def test_explicit_uav_range_is_preserved():
+    p = TopologyParams(uav_range_m=50.0)
+    assert p.uav_range_m == 50.0
 
 def test_every_sensor_in_exactly_one_cluster(topo):
     p, pos, clusters, order, diag = topo

@@ -18,6 +18,7 @@ from scipy import stats
 
 METRICS = [
     "data.pdr",
+    "data.pdr_delivery",
     "data.overflow_ratio",
     "energy.primary_ch_mean_J",
     "energy.sensor_mean_J",
@@ -86,7 +87,7 @@ def main() -> None:
     summary = summarise(runs)
     out = a.runs.with_name("summary.csv")
     summary.to_csv(out, index=False)
-    table = to_markdown(summary, ["data.pdr", "energy.primary_ch_mean_J", "wake.ch_wifi_awake_fraction",
+    table = to_markdown(summary, ["data.pdr", "data.pdr_delivery", "energy.primary_ch_mean_J", "wake.ch_wifi_awake_fraction",
                                   "wake.meeting_success_rate", "uav.hover_time_s",
                                   "lifetime.first_node_death_s"])
     a.runs.with_name("summary.md").write_text(table + "\n")

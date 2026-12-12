@@ -33,7 +33,7 @@ class TopologyParams:
     sensor_range_m: float = 60.0  # R_s: 802.15.4 member-to-CH range
     dbscan_kappa: float = 0.8  # eps = kappa * R_s  (kappa <= 1)
     dbscan_min_samples: int = 3
-    uav_range_m: float = 80.0  # R_UAV: horizontal CH-to-meeting-point coverage radius
+    uav_range_m: float = 30.0  # R_UAV: horizontal CH-to-meeting-point coverage radius
     alpha: float = 0.5  # CH score weight on residual energy
     min_candidates: int = 2  # primary + backup (proposal says 3; see D4)
     max_cluster_size: int | None = None
