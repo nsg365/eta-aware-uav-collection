@@ -66,8 +66,6 @@ def table(runs: pd.DataFrame, group: str, label, variants: list[str]) -> str:
     for key, g in runs.groupby(group):
         tour = g[g.variant == "tour"].set_index("run.seed")["data.pdr"]
         lines.append(f"\n**{label(key, g)}**\n")
-        # lines.append("| Policy | PDR | PDR minus tour (points) | On-time | CH energy (J) | UAV J per reading |")
-        # lines.append("|---|---|---|---|---|---|")
         lines.append("| Policy | PDR | Delivery-adjusted PDR | PDR minus tour (points) | On-time | CH energy (J) | UAV J per reading |")
         lines.append("|---|---|---|---|---|---|---|")
         for v in variants:
@@ -86,10 +84,6 @@ def table(runs: pd.DataFrame, group: str, label, variants: list[str]) -> str:
                 else "—"
             )
             name = STYLE.get(v, (v,))[0]
-            # lines.append(
-            #     f"| {name} | {x['data.pdr'].mean():.3f} ± {ci95(x['data.pdr']):.3f} | "
-            #     f"{diff.mean():+.2f} ± {ci95(diff):.2f} | {x['wake.meeting_success_rate'].mean():.3f} | "
-            #     f"{x['energy.primary_ch_mean_J'].mean():.1f} | {x['uav_J_per_reading'].mean():.2f} |")
             lines.append(
                 f"| {name} | {x['data.pdr'].mean():.3f} ± {ci95(x['data.pdr']):.3f} | "
                 f"{delivery_text} | "
