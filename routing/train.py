@@ -1,7 +1,7 @@
 """Train one or all variants of a Phase 3 config.
 
 Usage:   python3 -m routing.train configs/phase3_ppo.toml [--variant A4] [--algo ppo|dqn]
-                [--arch mlp|scoring] [--warm-start] [--timesteps N] [--n-envs 8]
+                [--arch mlp|scoring] [--warm-start] [--timesteps N] [--n-envs 8] [--seed S]
 Output:  models/<name>/<model>.zip|.pt     the policy (<model> = variant plus a tag, e.g. A4_dqn)
          models/<name>/<model>.json        everything needed to rebuild its environment
          models/<name>/<model>_train.monitor.csv  one row per training episode
@@ -11,6 +11,8 @@ Output:  models/<name>/<model>.zip|.pt     the policy (<model> = variant plus a 
 --algo dqn:  masked double DQN on the scoring network (routing/dqn.py).
 --warm-start starts from the tour: PPO first copies the tour's choices (behaviour cloning) and
              fits its value to the tour's returns; DQN keeps tour demonstrations in replay (DQfD).
+--seed      training seed (default 0). A non-zero seed adds _seed<S> to the model name, so
+             repeated runs of one variant sit side by side.
 """
 
 from __future__ import annotations
@@ -102,9 +104,9 @@ def tour_rollouts(vec, steps: int, gamma: float, t0: float | None = None):
 
 
 def behaviour_clone(model: MaskablePPO, settings: EnvSettings, n_envs: int, ws: dict,
-                    t0: float | None = None):
+                    t0: float | None = None, seed: int = 0):
     demo = SubprocVecEnv([make_env(settings) for _ in range(n_envs)])
-    demo.seed(10_000)
+    demo.seed(10_000 + seed)
     O, M, A, G = tour_rollouts(demo, ws.get("demo_steps", 50_000), model.gamma, t0)
     demo.close()
     policy = model.policy
@@ -129,11 +131,11 @@ def behaviour_clone(model: MaskablePPO, settings: EnvSettings, n_envs: int, ws: 
 # ---- training
 
 def train(cfg: dict, variant: dict, algo: str, arch: str, warm: bool, timesteps: int,
-          n_envs: int) -> Path:
+          n_envs: int, seed: int = 0) -> Path:
     name = cfg["train"]["name"]
     out = REPO / "models" / name
     out.mkdir(parents=True, exist_ok=True)
-    mname = model_name(variant["name"], algo, arch, warm)
+    mname = model_name(variant["name"], algo, arch, warm) + (f"_seed{seed}" if seed else "")
     settings = variant_settings(cfg, variant, train_seeds(cfg))
     torch.set_num_threads(2)
     extra = {}
@@ -141,7 +143,7 @@ def train(cfg: dict, variant: dict, algo: str, arch: str, warm: bool, timesteps:
     if algo == "ppo":
         vec = VecMonitor(SubprocVecEnv([make_env(settings) for _ in range(n_envs)]),
                          filename=str(out / f"{mname}_train"))
-        vec.seed(0)
+        vec.seed(seed)
         ppo = dict(cfg.get("ppo", {}))
         net_arch = ppo.pop("net_arch", [256, 256])
         if arch == "scoring":
@@ -155,11 +157,11 @@ def train(cfg: dict, variant: dict, algo: str, arch: str, warm: bool, timesteps:
             ppo.update(rollout_buffer_class=SemiMdpRolloutBuffer,
                        rollout_buffer_kwargs={"t0": variant["t0"]})
             callbacks.append(DtCallback())
-        model = MaskablePPO(policy, vec, seed=0, verbose=0, policy_kwargs=kwargs, **ppo)
+        model = MaskablePPO(policy, vec, seed=seed, verbose=0, policy_kwargs=kwargs, **ppo)
         if warm:
             extra["warm_start"], demos = behaviour_clone(model, settings, n_envs,
                                                          cfg.get("warm_start", {}),
-                                                         variant.get("t0"))
+                                                         variant.get("t0"), seed)
             if variant.get("bc_weight"):
                 from routing.ppo_extras import DemoRegularizer
                 callbacks.append(DemoRegularizer(*demos, weight=variant["bc_weight"],
@@ -174,7 +176,7 @@ def train(cfg: dict, variant: dict, algo: str, arch: str, warm: bool, timesteps:
     else:
         from routing.dqn import MaskedDQN
         vec = SubprocVecEnv([make_env(settings) for _ in range(n_envs)])
-        vec.seed(0)
+        vec.seed(seed)
         dqn = dict(cfg.get("dqn", {}))
         if warm:
             dqn.setdefault("demo_steps", cfg.get("warm_start", {}).get("demo_steps", 50_000))
@@ -198,6 +200,7 @@ def train(cfg: dict, variant: dict, algo: str, arch: str, warm: bool, timesteps:
             "training": {k: v for k, v in variant.items() if k in TRAIN_KEYS},
             "train_seeds": cfg["train"]["train_seeds"], "eval_seeds": cfg["train"]["eval_seeds"],
             "hyperparameters": cfg.get(algo, {}), "timesteps": timesteps, "n_envs": n_envs,
+            "training_seed": seed,
             "train_wall_s": round(wall, 1), "git_commit": commit, **extra}
     path.with_suffix(".json").write_text(json.dumps(meta, indent=2))
     print(f"{name}/{mname}: {timesteps} steps in {wall / 60:.1f} min -> {path.relative_to(REPO)}"
@@ -214,6 +217,7 @@ def main() -> None:
     ap.add_argument("--warm-start", action="store_true")
     ap.add_argument("--timesteps", type=int)
     ap.add_argument("--n-envs", type=int)
+    ap.add_argument("--seed", type=int, default=0, help="training seed (default 0)")
     a = ap.parse_args()
     cfg = load(a.config)
     variants = [v for v in cfg["variant"] if a.variant in (None, v["name"])]
@@ -221,7 +225,7 @@ def main() -> None:
         raise SystemExit(f"no variant {a.variant!r} in {a.config}")
     for v in variants:
         train(cfg, v, a.algo, a.arch, a.warm_start, a.timesteps or cfg["train"]["timesteps"],
-              a.n_envs or cfg["train"]["n_envs"])
+              a.n_envs or cfg["train"]["n_envs"], a.seed)
 
 
 if __name__ == "__main__":
