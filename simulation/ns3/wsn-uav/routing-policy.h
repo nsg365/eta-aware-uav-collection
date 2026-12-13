@@ -136,7 +136,7 @@ class TourPolicy : public RoutingPolicy
     size_t m_i = 0;
 };
 
-// Fixed survey tour with additional visits for clusters approaching buffer overflow.
+// Planned double-visit tour for clusters with high generation rates.
 class RateAwareTourPolicy : public RoutingPolicy
 {
   public:
@@ -147,84 +147,56 @@ class RateAwareTourPolicy : public RoutingPolicy
                   uint32_t currentCluster,
                   double) override
     {
-        m_factor = 1.0;
+        const auto& tour = w.tourOrder;
 
-        // Preserve the complete initial survey lap.
-        if (m_decisions < w.tourOrder.size())
+        if (tour.empty())
         {
-            return w.tourOrder[m_decisions++];
+            NS_ABORT_MSG("Rate-aware tour received an empty tour");
         }
 
-        // After the survey, service clusters whose promised return is overdue.
-        // The most overdue cluster is selected first.
-        uint32_t dueCluster = UINT32_MAX;
-        double mostOverdue = 0.0;
-
-        for (const Cluster& c : w.clusters)
+        // Preserve the complete original survey lap.
+        if (m_surveyDecisions < tour.size())
         {
-            const ClusterBelief& b = beliefs.at(c.id);
-
-            if (c.id == currentCluster || b.neverContacted ||
-                b.timeUntilPromise > 0.0)
-            {
-                continue;
-            }
-
-            if (dueCluster == UINT32_MAX ||
-                b.timeUntilPromise < mostOverdue)
-            {
-                dueCluster = c.id;
-                mostOverdue = b.timeUntilPromise;
-            }
+            return tour[m_surveyDecisions++];
         }
 
-        uint32_t selected = dueCluster;
-
-        // If no promise is due, continue the original fixed tour.
-        // A diversion does not advance the tour cursor.
-        if (selected == UINT32_MAX)
+        // Build the expanded route once, after every cluster has been surveyed.
+        if (!m_planBuilt)
         {
-            for (size_t attempt = 0; attempt < w.tourOrder.size(); ++attempt)
+            BuildPlan(w, beliefs);
+
+            // Continue immediately after the last surveyed cluster's original
+            // occurrence. Inserted visits on the closing edge are not skipped.
+            if (m_originalPositions.empty())
             {
-                const uint32_t candidate =
-                    w.tourOrder[m_tourIndex % w.tourOrder.size()];
-
-                ++m_tourIndex;
-
-                if (candidate != currentCluster)
-                {
-                    selected = candidate;
-                    break;
-                }
+                m_planPosition = 0;
             }
+            else
+            {
+                m_planPosition =
+                    (m_originalPositions.back() + 1) % m_sequence.size();
+            }
+
+            m_planBuilt = true;
         }
 
-        NS_ABORT_MSG_IF(selected == UINT32_MAX,
-                        "Rate-aware tour found no cluster to visit");
+        const uint32_t selected = m_sequence[m_planPosition];
 
-        // Estimate time until the selected cluster's buffer fills.
-        const ClusterBelief& b = beliefs.at(selected);
-        const double remaining =
-            std::max(0.0, static_cast<double>(w.cfg.bufferCapacity) -
-                              b.estimatedBuffer);
+        // The promise for this contact is the planned time until this same
+        // cluster's next occurrence in the expanded route.
+        const double period = PromisePeriodEstimate(w);
+        m_factor = (period > 0.0)
+                       ? m_gaps[m_planPosition] / period
+                       : 1.0;
 
-        if (b.estimatedGenerationRate > 0.0)
-        {
-            const double timeToOverflow =
-                remaining / b.estimatedGenerationRate;
-
-            if (timeToOverflow < PromisePeriodEstimate(w))
-            {
-                m_factor = 0.5;
-            }
-        }
+        m_planPosition = (m_planPosition + 1) % m_sequence.size();
 
         return selected;
     }
 
     bool CommitsToOrder() const override
     {
-        return false;
+        return true;
     }
 
     double PromiseFactor() const override
@@ -233,41 +205,211 @@ class RateAwareTourPolicy : public RoutingPolicy
     }
 
   private:
-    // Use the same nominal tour-period calculation as the simulator's
-    // promise horizon: planned-speed travel plus one hover budget per stop.
+    double Distance(const World& w, uint32_t a, uint32_t b) const
+    {
+        const Cluster& ca = w.clusters.at(a);
+        const Cluster& cb = w.clusters.at(b);
+
+        return std::hypot(cb.meetX - ca.meetX,
+                          cb.meetY - ca.meetY);
+    }
+
     double PromisePeriodEstimate(const World& w) const
     {
-        const auto& order = w.tourOrder;
-        if (order.empty())
+        const auto& tour = w.tourOrder;
+
+        if (tour.empty())
         {
-            return std::numeric_limits<double>::max();
+            return 0.0;
         }
 
-        const double speed = w.cfg.planSpeedFactor * w.cfg.uavSpeed;
+        const double speed =
+            w.cfg.planSpeedFactor * w.cfg.uavSpeed;
+
         if (speed <= 0.0)
         {
-            return std::numeric_limits<double>::max();
+            return 0.0;
         }
 
         double period = 0.0;
-        for (size_t i = 0; i < order.size(); ++i)
-        {
-            const Cluster& a = w.clusters[order[i]];
-            const Cluster& b = w.clusters[order[(i + 1) % order.size()]];
 
+        for (size_t i = 0; i < tour.size(); ++i)
+        {
             period += w.cfg.hoverBudget +
-                      std::hypot(b.meetX - a.meetX, b.meetY - a.meetY) / speed;
+                      Distance(w, tour[i], tour[(i + 1) % tour.size()]) /
+                          speed;
         }
+
         return period;
     }
 
-    size_t m_decisions = 0;
-    size_t m_tourIndex = 0;
+    void BuildPlan(const World& w,
+                   const std::vector<ClusterBelief>& beliefs)
+    {
+        const auto& tour = w.tourOrder;
+        const size_t n = tour.size();
+
+        m_sequence.clear();
+        m_gaps.clear();
+        m_originalPositions.clear();
+
+        const double period = PromisePeriodEstimate(w);
+        const double speed =
+            w.cfg.planSpeedFactor * w.cfg.uavSpeed;
+
+        if (n == 0 || period <= 0.0 || speed <= 0.0)
+        {
+            m_sequence = tour;
+            m_gaps.assign(n, period);
+            for (size_t i = 0; i < n; ++i)
+            {
+                m_originalPositions.push_back(i);
+            }
+            return;
+        }
+
+        // Original-tour cumulative distances.
+        std::vector<double> cumulative(n + 1, 0.0);
+
+        for (size_t i = 0; i < n; ++i)
+        {
+            cumulative[i + 1] =
+                cumulative[i] +
+                Distance(w, tour[i], tour[(i + 1) % n]);
+        }
+
+        const double lap = cumulative[n];
+
+        // Extra visits are inserted after the selected original-tour edge.
+        std::vector<std::vector<uint32_t>> extra(n);
+
+        if (lap > 0.0)
+        {
+            for (size_t i = 0; i < n; ++i)
+            {
+                const uint32_t fastCluster = tour[i];
+                const ClusterBelief& belief = beliefs.at(fastCluster);
+
+                if (belief.estimatedGenerationRate <= 0.0)
+                {
+                    continue;
+                }
+
+                const double timeToFill =
+                    static_cast<double>(w.cfg.bufferCapacity) /
+                    belief.estimatedGenerationRate;
+
+                if (timeToFill >= period)
+                {
+                    continue;
+                }
+
+                double bestCost = std::numeric_limits<double>::max();
+                size_t bestEdge = n;
+
+                for (size_t j = 0; j < n; ++j)
+                {
+                    const uint32_t a = tour[j];
+                    const uint32_t b = tour[(j + 1) % n];
+
+                    if (fastCluster == a || fastCluster == b)
+                    {
+                        continue;
+                    }
+
+                    double distanceAfter =
+                        std::fmod(cumulative[j] - cumulative[i], lap);
+
+                    if (distanceAfter < 0.0)
+                    {
+                        distanceAfter += lap;
+                    }
+
+                    const double fraction = distanceAfter / lap;
+
+                    if (fraction < 0.25 || fraction > 0.75)
+                    {
+                        continue;
+                    }
+
+                    const double cost =
+                        Distance(w, a, fastCluster) +
+                        Distance(w, fastCluster, b) -
+                        Distance(w, a, b);
+
+                    if (cost < bestCost)
+                    {
+                        bestCost = cost;
+                        bestEdge = j;
+                    }
+                }
+
+                if (bestEdge != n)
+                {
+                    extra[bestEdge].push_back(fastCluster);
+                }
+            }
+        }
+
+        // Expand the original tour, inserting each extra visit after its edge.
+        for (size_t j = 0; j < n; ++j)
+        {
+            m_originalPositions.push_back(m_sequence.size());
+            m_sequence.push_back(tour[j]);
+
+            for (uint32_t cluster : extra[j])
+            {
+                m_sequence.push_back(cluster);
+            }
+        }
+
+        const size_t m = m_sequence.size();
+        std::vector<double> legs(m, 0.0);
+
+        for (size_t k = 0; k < m; ++k)
+        {
+            legs[k] =
+                Distance(w, m_sequence[k], m_sequence[(k + 1) % m]);
+        }
+
+        // Calculate the time from each occurrence to the next occurrence
+        // of the same cluster, including travel and hover at every stop.
+        m_gaps.assign(m, 0.0);
+
+        for (size_t k = 0; k < m; ++k)
+        {
+            size_t span = 1;
+
+            while (span <= m &&
+                   m_sequence[(k + span) % m] != m_sequence[k])
+            {
+                ++span;
+            }
+
+            double travelDistance = 0.0;
+
+            for (size_t d = 0; d < span; ++d)
+            {
+                travelDistance += legs[(k + d) % m];
+            }
+
+            m_gaps[k] =
+                travelDistance / speed +
+                static_cast<double>(span) * w.cfg.hoverBudget;
+        }
+    }
+
+    size_t m_surveyDecisions = 0;
+    size_t m_planPosition = 0;
+    bool m_planBuilt = false;
+
+    std::vector<uint32_t> m_sequence;
+    std::vector<double> m_gaps;
+    std::vector<size_t> m_originalPositions;
+
     double m_factor = 1.0;
 };
 
-// Select the nearest feasible cluster, falling back to the
-// longest-unvisited cluster when none is feasible.
 class NearestFeasiblePolicy : public RoutingPolicy
 {
   public:
