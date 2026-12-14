@@ -1,0 +1,50 @@
+# P3 (docs/handoff/p3_classical_overload.md): the five classical policies in the overloaded
+# scenario, 10 held-out networks (100 sensors, seeds 1-10), reduced noise and CH failures.
+#   python3 -m experiments.run_experiment configs/phase3_five_policy_overload.toml -j 8
+#   python3 -m analysis.aggregate results/phase3_five_policy_overload/runs.csv
+
+[experiment]
+name = "phase3_five_policy_overload"
+num_sensors = [100]
+seeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+
+[topology]                    # must match configs/default.toml, which training used
+area_m = 500.0
+sensor_range_m = 80.0
+dbscan_kappa = 0.8
+dbscan_min_samples = 3
+uav_range_m = 30.0
+alpha = 0.5
+min_candidates = 2
+depot_x = 0.0
+depot_y = 0.0
+
+[simulation]
+simTime = 7200.0
+wakeMode = "scheduled"
+uavSpeedJitter = 0.1
+uavDelayProb = 0.0
+chFailureRate = 2.78e-5
+fastClusterShare = 0.2           # share of clusters that read faster (0 = normal load)
+fastClusterRateFactor = 5.0
+bufferCapacity = 600
+
+[[variant]]
+name = "tour"
+routing = "tour"
+
+[[variant]]
+name = "rate_aware_tour"
+routing = "rate-aware-tour"
+
+[[variant]]
+name = "nearest_feasible"
+routing = "nearest-feasible"
+
+[[variant]]
+name = "data_greedy"
+routing = "data-greedy"
+
+[[variant]]
+name = "energy_data_score"
+routing = "energy-data-score"

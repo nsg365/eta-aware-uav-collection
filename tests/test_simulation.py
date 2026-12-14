@@ -177,3 +177,16 @@ def test_rate_aware_tour_runs_and_conserves_readings(topology, tmp_path):
     assert m["run"]["routing"] == "rate-aware-tour"
     assert d["generated"] > 0
     assert d["generated"] == accounted
+
+
+def test_rate_aware_tour_is_the_tour_under_normal_load(topology, tmp_path):
+    # With equal rates no buffer fills within one lap, so the planned double-visit cycle adds
+    # no extra visits and promises 1 x P: every result must equal the plain tour's.
+    out = {}
+    for routing in ("tour", "rate-aware-tour"):
+        m = run(topology, tmp_path / routing, wakeMode="scheduled", seed=5, routing=routing,
+                fastClusterShare=0.0)
+        for key in ("wall_time_s", "topology_dir", "routing"):
+            m["run"].pop(key)
+        out[routing] = m
+    assert out["rate-aware-tour"] == out["tour"]
