@@ -1,7 +1,7 @@
 # Overloaded scenario evaluation (docs/NEXT_STEPS.md §2, task R3). The 10 held-out uniform
 # networks (100 sensors) with the reduced noise and 600-reading buffers, in two conditions:
 #   *_normal    every cluster generates at the same rate
-#   *_overload  20 % of the clusters read 5x faster (provisional values until P3)
+#   *_overload  20 % of the clusters read 5x faster (final values from P3)
 # The claim to test: PPO matches the tour in the normal case and beats it when overloaded.
 #   python3 -m experiments.run_experiment configs/phase3_overload_eval.toml -j 8
 #   python3 -m analysis.aggregate results/phase3_overload_eval/runs.csv

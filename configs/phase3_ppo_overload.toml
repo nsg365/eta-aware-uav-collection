@@ -6,7 +6,7 @@
 #   python3 -m routing.train configs/phase3_ppo_overload.toml --arch scoring --warm-start --variant A4P_ovf
 #
 # The different per-cluster rates come from the simulator (task P1 in docs/NEXT_STEPS.md); the
-# values below are provisional until P3. beta_o and fill_shaping are starting values, to be tuned.
+# values below are the final ones from P3 (docs/handoff/p3_classical_overload.md).
 
 [train]
 name = "phase3_ppo_overload"
@@ -59,9 +59,8 @@ wakeMode = "scheduled"
 uavSpeedJitter = 0.1
 uavDelayProb = 0.0
 chFailureRate = 2.78e-5
-# Different rates per cluster (P1). Provisional values until P3 fixes the scenario: 20 % of the
-# clusters read 5x faster and buffers hold 600 readings, where the tour loses about 18 % of the
-# data to overflow (5 networks).
+# Different rates per cluster (P1), final values from P3: 20 % of the clusters read 5x faster and
+# buffers hold 600 readings, where the tour loses about 16 % of the data to overflow.
 fastClusterShare = 0.2
 fastClusterRateFactor = 5.0
 bufferCapacity = 600
