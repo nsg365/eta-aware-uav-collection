@@ -410,6 +410,8 @@ class RateAwareTourPolicy : public RoutingPolicy
     double m_factor = 1.0;
 };
 
+// Select the nearest feasible cluster, falling back to the
+// longest-unvisited cluster when none is feasible.
 class NearestFeasiblePolicy : public RoutingPolicy
 {
   public:
