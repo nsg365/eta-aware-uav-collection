@@ -134,3 +134,18 @@ def test_overflow_is_reported_and_penalised(settings, tmp_path):
     m = json.loads((tmp_path / "ovf" / "s3" / "metrics.json").read_text())
     assert m["data"]["overflow"] > 0
     assert start + total * env.d_scale == pytest.approx(m["data"]["overflow"], rel=1e-6)
+
+
+def test_scenarios_are_drawn_per_episode(settings, tmp_path):
+    # Training can mix scenarios: each episode applies one of the [simulation] overrides, both in
+    # the env's own copy of the settings and in what ns-3 is started with.
+    from dataclasses import replace
+    env = WsnUavEnv(replace(settings, scenarios=({"bufferCapacity": 40}, {"bufferCapacity": 80})))
+    seen = set()
+    for ep in range(6):
+        env.reset(seed=ep, options={"seed": 3, "out": tmp_path / f"e{ep}"})
+        assert env.sim["bufferCapacity"] in (40, 80)
+        assert f"--bufferCapacity={env.sim['bufferCapacity']}" in env.proc.args
+        seen.add(env.sim["bufferCapacity"])
+    env.close()
+    assert seen == {40, 80}

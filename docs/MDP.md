@@ -155,6 +155,13 @@ Reference returns on training networks (A4P settings, 3 networks):
   self-attention layer (`routing/networks.py`, `--arch scoring`), so it does not depend on slot
   order or cluster count. Before PPO starts, it is trained to copy the tour on 50 000 tour
   decisions, and its critic to predict the tour's returns (`--warm-start`).
+  With `teacher = "double"` (overloaded scenario) it copies a planned cycle instead
+  (`double_visit_plan` in `routing/env.py`): the tour plus a second visit to every cluster whose
+  buffer fills in less than one period (bufferCapacity / estimated rate < P), placed on the
+  cheapest tour edge 25–75 % of the way round. Each visit promises the planned time until the
+  same cluster is visited again, computed like P, rounded to the nearest allowed promise length.
+  With equal rates this is the tour. On the overloaded test networks it beats the tour by about
+  5.5 PDR points (overflow 15.6 % → 9.9 %), so it is a better starting point than the tour.
 - **Training fixes (10–11 Nov).** The first PPO runs drifted away from the tour into waiting at
   meeting points and never got back. Three changes fixed most of this
   (`configs/phase3_fixes.toml`, on-time meetings on held-out networks 83 % → 90 %, tour 92 %):

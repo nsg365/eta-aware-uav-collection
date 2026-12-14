@@ -51,6 +51,8 @@ class EnvSettings:
     networks: tuple = ()        # training: network types to draw from, each a dict with a "name" and
                                 # [topology] overrides (e.g. num_sensors, deployment_mode); the seed
                                 # picks one; () = topology_config as is
+    scenarios: tuple = ()       # training: [simulation] overrides to draw from, one at random per
+                                # episode (e.g. normal and overloaded); () = simulation as is
     risk_in_obs: bool = False   # A2+: lateness quantile per cluster in the observation
     beta_d: float = 1.0         # delivered data
     beta_e: float = 0.2         # UAV flight + hover energy
@@ -61,6 +63,7 @@ class EnvSettings:
     promise_factors: tuple = (1.0,)  # promise lengths (x P) the policy may choose; (1,) = fixed
     shaping: bool = False       # potential-based shaping on promises that can no longer be kept
     fill_shaping: float = 0.0   # weight of potential-based shaping on estimated buffer fill
+    teacher: str = "tour"       # warm-start teacher: "tour", or "double" (fast clusters twice per lap)
     gamma: float = 0.99         # discount per t0 seconds, used by the shaping term
     t0: float = 15.0
     cache: Path = REPO / "results" / "rl_cache"
@@ -106,6 +109,44 @@ def promise_period(meet: np.ndarray, tour: np.ndarray, sim: dict) -> float:
     return float(np.sum(legs / (sim["planSpeedFactor"] * sim["uavSpeed"]) + sim["hoverBudget"]))
 
 
+def double_visit_plan(meet: np.ndarray, tour: np.ndarray, rate: np.ndarray, sim: dict,
+                      P: float) -> tuple[list[int], np.ndarray]:
+    """Teacher for the overloaded scenario: the tour, plus a second visit to every cluster whose
+    buffer fills in less than one period (bufferCapacity / rate < P). The second visit goes on the
+    cheapest tour edge 25-75 % of a lap after the first. Returns the visit sequence (one lap) and,
+    for each position, the planned time until the same cluster is visited again, computed like P
+    (legs at planSpeedFactor * uavSpeed plus hoverBudget per stop)."""
+    T = [int(k) for k in tour]
+    n = len(T)
+    fast = set(np.flatnonzero(sim["bufferCapacity"] / np.maximum(rate, 1e-9) < P).tolist())
+    dist = lambda a, b: float(np.linalg.norm(meet[a] - meet[b]))
+    cum = np.concatenate([[0.0], np.cumsum([dist(T[i], T[(i + 1) % n]) for i in range(n)])])
+    lap = cum[-1]
+    extra: dict[int, list[int]] = {}
+    for i, f in enumerate(T):
+        if f not in fast:
+            continue
+        best = None
+        for j in range(n):
+            a, b = T[j], T[(j + 1) % n]
+            if f in (a, b) or not 0.25 <= ((cum[j] - cum[i]) % lap) / lap <= 0.75:
+                continue
+            cost = dist(a, f) + dist(f, b) - dist(a, b)
+            if best is None or cost < best[0]:
+                best = (cost, j)
+        if best:
+            extra.setdefault(best[1], []).append(f)
+    seq = [x for j in range(n) for x in [T[j], *extra.get(j, [])]]
+    m = len(seq)
+    leg = np.array([dist(seq[k], seq[(k + 1) % m]) for k in range(m)])
+    v, hover = sim["planSpeedFactor"] * sim["uavSpeed"], sim["hoverBudget"]
+    gaps = np.empty(m)
+    for k in range(m):
+        span = next(d for d in range(1, m + 1) if seq[(k + d) % m] == seq[k])
+        gaps[k] = sum(leg[(k + d) % m] for d in range(span)) / v + span * hover
+    return seq, gaps
+
+
 def parse(line: str) -> tuple[str, dict]:
     head, totals, *rest = line.split("|")
     h = head.split()
@@ -128,6 +169,7 @@ class WsnUavEnv(gym.Env):
         self.action_space = gym.spaces.Discrete(settings.k_max * self.nf)
         self.proc: subprocess.Popen | None = None
         self.episode = 0
+        self.scen: dict = {}  # this episode's scenario (EnvSettings.scenarios)
         self.seed_now = settings.seeds[0]
 
     # ---- episode control
@@ -137,6 +179,8 @@ class WsnUavEnv(gym.Env):
         self._close()
         options = options or {}
         self.seed_now = int(options.get("seed", self.np_random.choice(self.s.seeds)))
+        self.scen = (dict(self.s.scenarios[self.np_random.integers(len(self.s.scenarios))])
+                     if self.s.scenarios else {})
         self._load_topology(Path(options["topology"]) if "topology" in options
                             else ensure_topology(self.s, self.seed_now))
         self._spawn(options.get("out"))
@@ -145,6 +189,7 @@ class WsnUavEnv(gym.Env):
             raise RuntimeError("mission ended before the survey lap finished; raise simTime")
         self.prev_totals = msg["totals"]
         self.episode += 1
+        self.plan = None  # double-visit teacher, built on first use
         return self._observe(msg), {}
 
     def step(self, action):
@@ -155,6 +200,12 @@ class WsnUavEnv(gym.Env):
         risk = self._risk(self.last_msg, cluster) if self.s.beta_r else 0.0
         before = self.last_msg
         factor = self.s.promise_factors[j]
+        if self.plan is not None:
+            seq = self.plan[0]
+            for d in range(2):  # the planned cluster, or the one after it if that was skipped
+                if seq[(self.plan_pos + d) % len(seq)] == cluster:
+                    self.plan_pos = (self.plan_pos + d + 1) % len(seq)
+                    break
         self.fact.write(f"{cluster} {factor}\n" if self.nf > 1 else f"{cluster}\n")
         self.fact.flush()
         kind, msg = self._read()
@@ -183,12 +234,29 @@ class WsnUavEnv(gym.Env):
         return self.mask.copy()
 
     def expert_action(self) -> int:
-        """Action of the tour here: the successor of the current cluster in tour order, with the
-        standard promise (1 x P). Used as the teacher for warm-starting from the tour."""
+        """Action of the warm-start teacher. "tour": the successor of the current cluster in tour
+        order, with the standard promise (1 x P). "double": the next stop of double_visit_plan,
+        promising the planned time until the next visit (nearest allowed promise length)."""
         cur = self.last_msg["current"]
+        if self.s.teacher == "double":
+            return self._plan_action(cur)
         target = self.tour[0] if cur < 0 else self.tour_next[cur]
         slot = int(np.flatnonzero(self.slot_cluster == target)[0])
         return slot * self.nf + list(self.s.promise_factors).index(1.0)
+
+    def _plan_action(self, cur: int) -> int:
+        if self.plan is None:
+            rate = self.last_msg["clusters"][:, 3]
+            self.plan = double_visit_plan(self.meet, self.tour, rate, self.sim, self.P)
+            seq = self.plan[0]
+            self.plan_pos = (seq.index(cur) + 1) % len(seq) if cur >= 0 else 0
+        seq, gaps = self.plan
+        k = self.plan_pos
+        if seq[k] == cur:
+            k = (k + 1) % len(seq)
+        slot = int(np.flatnonzero(self.slot_cluster == seq[k])[0])
+        j = int(np.argmin(np.abs(np.asarray(self.s.promise_factors) - gaps[k] / self.P)))
+        return slot * self.nf + j
 
     def close(self):
         self._close()
@@ -208,7 +276,7 @@ class WsnUavEnv(gym.Env):
         if self.K > self.s.k_max:
             raise ValueError(f"{self.K} clusters > k_max={self.s.k_max}")
         n = sum(1 for _ in open(topo / "nodes.csv")) - 1
-        self.sim = {**SIM_DEFAULTS, **self.s.simulation}
+        self.sim = {**SIM_DEFAULTS, **self.s.simulation, **self.scen}
         self.P = promise_period(self.meet, tour, self.sim)
         self.span = float(np.abs(self.meet).max()) or 1.0
         # Readings generated network-wide during one average stop: the data scale.
@@ -224,7 +292,7 @@ class WsnUavEnv(gym.Env):
         if out is None:
             out = self.out_dir / f"s{self.seed_now}" if self.out_dir else \
                 self.s.cache / "episodes" / f"pid{os.getpid()}"
-        sim = {**self.s.simulation, "routing": "external", "seed": self.seed_now,
+        sim = {**self.s.simulation, **self.scen, "routing": "external", "seed": self.seed_now,
                "topologyDir": str(self.topo), "outDir": str(out),
                "bridgeFdIn": act_r, "bridgeFdOut": obs_w}
         self.log = tempfile.NamedTemporaryFile("w+", prefix="wsn-uav-", suffix=".log", delete=False)
