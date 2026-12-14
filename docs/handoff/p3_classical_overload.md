@@ -13,7 +13,8 @@ The objectives were to:
 
 ## 2. Experimental configuration
 
-Configuration file: `configs/phase3_five_policy_overload.toml`
+Configuration files: `configs/phase3_five_policy_overload.toml` (overloaded) and
+`configs/phase3_five_policy_normal.toml` (normal load, `fastClusterShare = 0`, §7a).
 
 | Parameter | Value |
 |---|---:|
@@ -44,7 +45,7 @@ All five policies were evaluated using the same experiment configuration and see
 Results are reported as mean ± standard deviation across 10 seeds.
 
 | Routing policy | Raw PDR | Delivery-adjusted PDR | Overflow ratio | Primary CH energy (J) | Meeting success |
-|---|---:|---:|---:|---:|---:|---:|
+|---|---:|---:|---:|---:|---:|
 | Regular tour | 0.8214 ± 0.0619 | 0.9731 ± 0.0052 | 0.1559 ± 0.0631 | 15.9403 ± 0.8273 | 1.0000 ± 0.0000 |
 | Rate-aware tour | **0.8766 ± 0.0603** | 0.9719 ± 0.0064 | **0.0981 ± 0.0603** | 44.5678 ± 6.1824 | 0.9347 ± 0.0135 |
 | Nearest feasible | 0.5044 ± 0.1622 | 0.8677 ± 0.0883 | 0.4297 ± 0.1465 | 98.2733 ± 32.7490 | 0.9253 ± 0.0336 |
@@ -56,7 +57,7 @@ Results are reported as mean ± standard deviation across 10 seeds.
 The following values are summed across the 10 runs for each policy.
 
 | Policy | Generated | Delivered | Overflow | Aggregate overflow ratio | In buffer at end | Lost at dead CH |
-|---|---:|---:|---:|---:|---:|
+|---|---:|---:|---:|---:|---:|---:|
 | Regular tour | 1,311,441 | 1,070,341 | 211,611 | 16.14% | 28,199 | 1,290 |
 | Rate-aware tour | 1,311,441 | 1,142,973 | 135,591 | 10.34% | 31,614 | 1,263 |
 | Nearest feasible | 1,311,441 | 663,718 | 562,976 | 42.93% | 81,869 | 2,878 |
@@ -115,14 +116,34 @@ The results suggest that additional visits to fast-generating clusters reduce bu
 
 The distinction between raw PDR and delivery-adjusted PDR is important. The rate-aware policy reduces the number of packets lost to overflow, but does not significantly improve delivery reliability for packets that survive overflow.
 
+## 7a. Normal load (`fastClusterShare = 0`)
+
+Configuration: `configs/phase3_five_policy_normal.toml` (as above, with every cluster at the same
+rate). Mean ± standard deviation across the same 10 seeds.
+
+| Routing policy | Raw PDR | Delivery-adjusted PDR | Overflow ratio | Primary CH energy (J) | Meeting success |
+|---|---:|---:|---:|---:|---:|
+| Regular tour | 0.9738 ± 0.0064 | 0.9738 ± 0.0064 | 0.0000 ± 0.0000 | 15.6875 ± 0.7580 | 1.0000 ± 0.0000 |
+| Rate-aware tour | 0.9738 ± 0.0064 | 0.9738 ± 0.0064 | 0.0000 ± 0.0000 | 15.6875 ± 0.7580 | 1.0000 ± 0.0000 |
+| Nearest feasible | 0.6158 ± 0.1779 | 0.8347 ± 0.1020 | 0.2758 ± 0.1394 | 98.0823 ± 32.7677 | 0.9253 ± 0.0336 |
+| Data greedy | 0.9140 ± 0.0555 | 0.9192 ± 0.0455 | 0.0062 ± 0.0138 | 242.3122 ± 28.8291 | 0.2900 ± 0.0806 |
+| Energy-data score | 0.8610 ± 0.0429 | 0.8777 ± 0.0286 | 0.0195 ± 0.0190 | 224.0821 ± 26.4720 | 0.2053 ± 0.0590 |
+
+With equal rates no cluster's buffer fills within one lap, so the rate-aware tour adds no extra
+visits and promises one period at every visit: its results are identical to the regular tour on
+all 10 seeds (every metric, paired difference exactly 0). The test
+`test_rate_aware_tour_is_the_tour_under_normal_load` checks this. The rate-aware tour therefore
+costs nothing under normal load and only changes the route when some cluster would overflow.
+
 ## 8. P3 conclusion
 
 The overloaded scenario was successfully calibrated:
 
 - The regular tour experienced 16.14% aggregate overflow, exceeding the approximately 10% target.
-- The rate-aware tour significantly reduced aggregate overflow to 10.34%, bringing it close to the target.
+- The rate-aware tour significantly reduced aggregate overflow to 10.34%.
 - The paired comparison showed statistically significant improvement in raw PDR and overflow ratio.
 - The results also reveal energy and meeting-success trade-offs.
+- Under normal load the rate-aware tour is identical to the regular tour (§7a).
 
 **Conclusion:** The P3 condition that the rate-aware tour should outperform the regular tour is satisfied for raw PDR and overflow under the calibrated overloaded scenario. The improvement is not universal across all metrics.
 
@@ -131,23 +152,12 @@ The overloaded scenario was successfully calibrated:
 Run the five-policy experiment with:
 
 ```bash
-python3 -m experiments.run_experiment \
-  configs/phase3_five_policy_overload.toml \
-  -j 1 \
-  --results results/phase3_five_policy_overload
+python3 -m experiments.run_experiment configs/phase3_five_policy_overload.toml -j 8
+python3 -m experiments.run_experiment configs/phase3_five_policy_normal.toml -j 8
 ```
 
-Results:
-
-```text
-results/phase3_five_policy_overload/
-  phase3_five_policy_overload/
-    runs.csv
-    n100/
-      s1/
-      ...
-      s10/
-```
+Results: `results/phase3_five_policy_overload/runs.csv` and
+`results/phase3_five_policy_normal/runs.csv` (one row per policy and seed).
 
 The paired statistical analysis should be reproducible from `runs.csv`, matching policies by seed.
 
