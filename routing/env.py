@@ -240,9 +240,20 @@ class WsnUavEnv(gym.Env):
         cur = self.last_msg["current"]
         if self.s.teacher == "double":
             return self._plan_action(cur)
+        return self.tour_action()
+
+    def tour_action(self) -> int:
+        """The tour's choice here: the successor of the current cluster, promising 1 x P."""
+        cur = self.last_msg["current"]
         target = self.tour[0] if cur < 0 else self.tour_next[cur]
         slot = int(np.flatnonzero(self.slot_cluster == target)[0])
         return slot * self.nf + list(self.s.promise_factors).index(1.0)
+
+    def overflow_expected(self) -> bool:
+        """True if some cluster's buffer fills in less than one period at its estimated rate
+        (bufferCapacity / rate < P), the test double_visit_plan uses to add a second visit."""
+        rate = self.last_msg["clusters"][:, 3]
+        return bool(np.any(self.sim["bufferCapacity"] / np.maximum(rate, 1e-9) < self.P))
 
     def _plan_action(self, cur: int) -> int:
         if self.plan is None:
