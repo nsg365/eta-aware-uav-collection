@@ -70,7 +70,14 @@ def load_model(path: str | Path) -> tuple:
 
 
 def run_ppo(model_path: str | Path, simulation: dict) -> dict:
-    """Run one evaluation episode using a trained routing policy."""
+    """Run one evaluation episode using a trained routing policy.
+
+    With gate = "overflow" in the experiment variant, the policy is used only if, after the
+    survey lap, some cluster's buffer fills in less than one period (WsnUavEnv.overflow_expected);
+    otherwise the whole mission follows the tour. Under normal load this is the tour exactly."""
+    gate = simulation.get("gate")
+    if gate not in (None, "overflow"):
+        raise ValueError(f"unknown gate {gate!r}")
     act, meta = load_model(model_path)
 
     # Start with the experiment's simulation settings, then apply the
@@ -78,7 +85,7 @@ def run_ppo(model_path: str | Path, simulation: dict) -> dict:
     sim = {
         k: v
         for k, v in simulation.items()
-        if k not in ("routing", "model", "topologyDir", "outDir", "seed")
+        if k not in ("routing", "model", "gate", "topologyDir", "outDir", "seed")
     }
     sim.update(meta.get("variant_simulation", {}))
 
@@ -110,13 +117,18 @@ def run_ppo(model_path: str | Path, simulation: dict) -> dict:
             }
         )
 
+        use_tour = gate == "overflow" and not env.overflow_expected()
+
         done = False
         while not done:
             mask = env.action_masks()
 
             t = time.perf_counter()
-            with _lock:
-                action = act(obs, mask)
+            if use_tour:
+                action = env.tour_action()
+            else:
+                with _lock:
+                    action = act(obs, mask)
             infer.append(time.perf_counter() - t)
 
             obs, reward, terminated, truncated, _ = env.step(int(action))
@@ -132,6 +144,7 @@ def run_ppo(model_path: str | Path, simulation: dict) -> dict:
         "model": str(model_path),
         "return": round(total, 3),
         "decisions": decisions,
+        "followed_tour": int(use_tour),
         "inference_ms_mean": round(1e3 * float(np.mean(infer)), 4),
         "inference_ms_p95": round(1e3 * float(np.percentile(infer, 95)), 4),
     }

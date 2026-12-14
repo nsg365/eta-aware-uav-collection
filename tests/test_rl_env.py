@@ -149,3 +149,17 @@ def test_scenarios_are_drawn_per_episode(settings, tmp_path):
         seen.add(env.sim["bufferCapacity"])
     env.close()
     assert seen == {40, 80}
+
+
+def test_overflow_check_follows_the_fill_time(settings, tmp_path):
+    # The gate used in evaluation (routing/evaluate.py, gate = "overflow") asks after the survey
+    # lap whether some buffer fills in less than one period. Large buffers: no; tiny ones: yes.
+    from dataclasses import replace
+    answers = {}
+    for cap in (100_000, 5):
+        env = WsnUavEnv(replace(settings, simulation={**SIM, "bufferCapacity": cap}))
+        env.reset(options={"seed": 3, "out": tmp_path / f"b{cap}"})
+        answers[cap] = env.overflow_expected()
+        assert env.tour_action() == env.expert_action()  # tour teacher: same choice
+        env.close()
+    assert answers == {100_000: False, 5: True}
