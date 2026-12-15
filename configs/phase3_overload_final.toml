@@ -1,0 +1,212 @@
+# Final evaluation of the overloaded scenario (docs/NEXT_STEPS.md §2, task R3): every policy on
+# the 10 held-out networks (100 sensors, seeds 1-10; training used 101-300), with the reduced noise
+# and CH failures, in two conditions:
+#   *_normal    every cluster generates at the same rate
+#   *_overload  20 % of the clusters read 5x faster, buffers hold 600 readings (final P3 values)
+# PPO variants use gate = "overflow": they follow the tour unless, after the survey lap, some
+# cluster's buffer fills in less than one period (routing/evaluate.py). A4P_mix and A4P_mix_m125
+# are evaluated for three training seeds each; A4P_mix_m15 and A4P_mix_c complete the trade-off
+# between the overflow gain and missed meetings / CH energy (penalties beta_m, beta_c).
+#   python3 -m experiments.run_experiment configs/phase3_overload_final.toml -j 8
+#   python3 -m analysis.aggregate results/phase3_overload_final/runs.csv
+
+[experiment]
+name = "phase3_overload_final"
+num_sensors = [100]
+seeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+
+[topology]                    # must match configs/default.toml, which training used
+area_m = 500.0
+sensor_range_m = 80.0
+dbscan_kappa = 0.8
+dbscan_min_samples = 3
+uav_range_m = 30.0
+alpha = 0.5
+min_candidates = 2
+depot_x = 0.0
+depot_y = 0.0
+
+[simulation]
+simTime = 7200.0
+wakeMode = "scheduled"
+uavSpeedJitter = 0.1
+uavDelayProb = 0.0
+chFailureRate = 2.78e-5
+fastClusterShare = 0.2        # *_normal variants set 0
+fastClusterRateFactor = 5.0
+bufferCapacity = 600
+
+# ---- normal ----
+
+[[variant]]
+name = "tour_normal"
+routing = "tour"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "rate_aware_tour_normal"
+routing = "rate-aware-tour"          # planned double-visit cycle (P2)
+fastClusterShare = 0.0
+
+[[variant]]
+name = "nearest_feasible_normal"
+routing = "nearest-feasible"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "data_greedy_normal"
+routing = "data-greedy"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "energy_data_score_normal"
+routing = "energy-data-score"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "q_learning_normal"
+routing = "q_learning"
+model = "models/phase3_qlearning/A4_qlearning.json"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "ppo_A4_normal"
+routing = "ppo"                          # Phase 3 PPO, warm-started from the tour
+model = "models/phase3_ppo/A4_ppo-scoring_ws.zip"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "ppo_mix_s0_normal"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_mix_ppo-scoring_ws.zip"
+gate = "overflow"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "ppo_mix_s1_normal"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_mix_ppo-scoring_ws_seed1.zip"
+gate = "overflow"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "ppo_mix_s2_normal"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_mix_ppo-scoring_ws_seed2.zip"
+gate = "overflow"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "ppo_mix_m125_s0_normal"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_mix_m125_ppo-scoring_ws.zip"
+gate = "overflow"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "ppo_mix_m125_s1_normal"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_mix_m125_ppo-scoring_ws_seed1.zip"
+gate = "overflow"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "ppo_mix_m125_s2_normal"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_mix_m125_ppo-scoring_ws_seed2.zip"
+gate = "overflow"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "ppo_mix_m15_normal"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_mix_m15_ppo-scoring_ws.zip"
+gate = "overflow"
+fastClusterShare = 0.0
+
+[[variant]]
+name = "ppo_mix_c_normal"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_mix_c_ppo-scoring_ws.zip"
+gate = "overflow"
+fastClusterShare = 0.0
+
+# ---- overload ----
+
+[[variant]]
+name = "tour_overload"
+routing = "tour"
+
+[[variant]]
+name = "rate_aware_tour_overload"
+routing = "rate-aware-tour"          # planned double-visit cycle (P2)
+
+[[variant]]
+name = "nearest_feasible_overload"
+routing = "nearest-feasible"
+
+[[variant]]
+name = "data_greedy_overload"
+routing = "data-greedy"
+
+[[variant]]
+name = "energy_data_score_overload"
+routing = "energy-data-score"
+
+[[variant]]
+name = "q_learning_overload"
+routing = "q_learning"
+model = "models/phase3_qlearning/A4_qlearning.json"
+
+[[variant]]
+name = "ppo_A4_overload"
+routing = "ppo"                          # Phase 3 PPO, warm-started from the tour
+model = "models/phase3_ppo/A4_ppo-scoring_ws.zip"
+
+[[variant]]
+name = "ppo_mix_s0_overload"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_mix_ppo-scoring_ws.zip"
+gate = "overflow"
+
+[[variant]]
+name = "ppo_mix_s1_overload"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_mix_ppo-scoring_ws_seed1.zip"
+gate = "overflow"
+
+[[variant]]
+name = "ppo_mix_s2_overload"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_mix_ppo-scoring_ws_seed2.zip"
+gate = "overflow"
+
+[[variant]]
+name = "ppo_mix_m125_s0_overload"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_mix_m125_ppo-scoring_ws.zip"
+gate = "overflow"
+
+[[variant]]
+name = "ppo_mix_m125_s1_overload"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_mix_m125_ppo-scoring_ws_seed1.zip"
+gate = "overflow"
+
+[[variant]]
+name = "ppo_mix_m125_s2_overload"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_mix_m125_ppo-scoring_ws_seed2.zip"
+gate = "overflow"
+
+[[variant]]
+name = "ppo_mix_m15_overload"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_mix_m15_ppo-scoring_ws.zip"
+gate = "overflow"
+
+[[variant]]
+name = "ppo_mix_c_overload"
+routing = "ppo"
+model = "models/phase3_ppo_overload/A4P_mix_c_ppo-scoring_ws.zip"
+gate = "overflow"

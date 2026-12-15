@@ -69,7 +69,7 @@ Writing up and presenting the results (paper, demo page, results tables, ablatio
 | S2 | Shreya | **Done (merged, PR #16)**, results in `docs/S1_S2_S3_RESULTS.md`. **Wake-rule comparison**: always-on and duty-cycled CHs against the scheduled wake rule, with the reduced noise, in the normal and the overloaded scenario. | P1 for the overloaded part |
 | S3 | Shreya | **Done (merged, PR #16).** **Clean-up**: set the `uav_range_m` default in `configs/gaussian_hotspot.toml` and `clustering/topology.py` to 30 m (all our runs already use 30 m). | – |
 | R2 | Nihar | **Done on the provisional values**, see the results below; to repeat once P3 fixes the values. Add P3's rate settings to `configs/phase3_ppo_overload.toml`; train `A4P_ovf` and `A4P_ref` (about 40 min each); tune `beta_o` and `fill_shaping`. | P1, P3 |
-| R3 | Nihar | **In progress**: `configs/phase3_overload_eval.toml`. Evaluation config: normal and overloaded scenario, 10 held-out networks, PPO against tour, rate-aware tour, heuristics and Q-learning, paired CIs; report PDR (delivery), overflow loss and UAV energy. | R2, P2, S1 |
+| R3 | Nihar | **Done (14 Dec)**: `configs/phase3_overload_final.toml`, tables with `python3 scripts/overload_tables.py` (writes `results/phase3_overload_final/tables.md`); headline in the results section below. Development runs: `configs/phase3_overload_eval.toml`. Evaluation config: normal and overloaded scenario, 10 held-out networks, PPO against tour, rate-aware tour, heuristics and Q-learning, paired CIs; report PDR (delivery), overflow loss and UAV energy. | R2, P2, S1 |
 | T1 | Thiaana | Update the paper (`paper/`), the demo page (`demo/phase3/`) and `results_phase3_ppo/` with the overloaded-scenario results: new tables and figures, delivery PDR and overflow loss reported separately, the claim "matches the tour in normal conditions, beats it when overloaded" only as far as R3 supports it. | R3 |
 | T2 | Thiaana | Statistics and figures for R3: paired differences with CIs for delivery PDR, overflow loss and UAV energy, normal against overloaded scenario, in the style of `results_phase4/`. | R3 |
 | T3 | Thiaana | **Ablations A7–A9** (no backup CH, takeover on a missed meeting, no survey lap): the switches exist (Phase 4); run them on 10 networks with the reduced noise and add them to `results_phase4/`. | – |
@@ -118,9 +118,23 @@ On-time and CH-energy columns are for the overloaded case. What we learned:
 
    The loss under normal load is just as consistent (every network, every seed).
 
-Next (Nihar): fly the tour unless some cluster's buffer fills faster than one lap and use the
-trained policy only then, so the normal case is the tour by construction
-(to be reported as such); retrain on P3's final values.
+**Final evaluation (R3, 14 Dec).** In evaluation the PPO policies now fly the tour unless, after
+the survey lap, some cluster's buffer fills in less than one period (`gate = "overflow"` in
+`routing/evaluate.py`, the same test as the planned cycle); this is part of the method and is
+reported as such. P3's final values are the ones used throughout, so no retraining was needed.
+
+| Policy | Normal: PDR − tour | Overloaded: PDR − tour | On time | Primary CH energy |
+|---|---|---|---|---|
+| Rate-aware tour (planned cycle) | 0.00 (is the tour) | +5.5 ± 2.8 (9/10) | 93 % | 45 J |
+| PPO `A4P_mix` + gate, 3 seeds | 0.00 (is the tour) | **+10.3 ± 2.4** (10/10) | 71 % | 156 J |
+| PPO `A4P_mix_m125` + gate, 3 seeds | 0.00 (is the tour) | +7.4 ± 2.5 (10/10) | 77 % | 124 J |
+| Phase 3 PPO A4 (from the tour) | −0.5 | −1.6 | 91 % | 57 J |
+| Tour | — | — | 100 % | 16 J |
+
+(± is the 95 % interval over the 10 networks; on-time and CH energy are for the overloaded case.)
+So the claim holds: the same as the tour under normal load, better when overloaded. The price is
+CH energy and missed meetings, not UAV energy (UAV energy is about 1 % lower than the tour's).
+Next: T1 and T2 (Thiaana) from these tables.
 
 ### Risks
 
